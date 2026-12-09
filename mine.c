@@ -1650,12 +1650,23 @@ void posicaoDoOlho(float *x, float *y, float *z)
     *z = jogadorZ;
 
     if (modoCamera == TERCEIRA_PESSOA) {
+        float dx, dy, dz, d;
         float ry = yaw * PI / 180.0f;
-        float frenteX = sinf(ry), frenteZ = -cosf(ry);  /* só o plano do chão */
+        float direitaX = cosf(ry), direitaZ = sinf(ry); 
+        float pivoX = jogadorX + direitaZ * 0.55f; /*desloca a camera para o ombro direito*/
+        float pivoY = jogadorY + ALTURA_OLHOS; 
+        float pivoZ = jogadorZ + direitaZ * 0.55f;
 
-        *x -= frenteX * DISTANCIA_CAMERA;               /* atrás */
-        *y += ELEVACAO_CAMERA;                          /* acima, altura fixa */
-        *z -= frenteZ * DISTANCIA_CAMERA;
+        direcaoDoOlhar(&dx, &dy, &dz);
+        *x = pivoX; *y = pivoY; *z = pivoZ;
+
+        for (d = 0.15f; d <= DISTANCIA_CAMERA; d += 0.15f) {
+            float cx = pivoX - dx * d;
+            float cy = pivoY - dy * d;
+            float cz = pivoZ - dz * d;
+            if (!caixaLivre(cx, cy - 0.2f, cz, 0.35f, 0.4f)) break;
+            *x = cx; *y = cy; *z = cz;
+        }
     }
 }
 
@@ -3216,25 +3227,12 @@ void desenhaJogador(void)
 
 void posicionaCamera(void)
 {
-    float dx, dy, dz, olhoX, olhoY, olhoZ;
-    float cabecaX = jogadorX;
-    float cabecaY = jogadorY + ALTURA_OLHOS;
-    float cabecaZ = jogadorZ;
+   float dx, dy, dz, olhoX, olhoY, olhoZ;
 
-    direcaoDoOlhar(&dx, &dy, &dz);
-    posicaoDoOlho(&olhoX, &olhoY, &olhoZ);
+   direcaoDoOlhar(&dx, &dy, &dz);
+   posicaoDoOlho(&olhoX, &olhoY, &olhoZ);
 
-    if (modoCamera == PRIMEIRA_PESSOA) {
-        gluLookAt(olhoX, olhoY, olhoZ,
-                  olhoX + dx, olhoY + dy, olhoZ + dz,
-                  0.0, 1.0, 0.0);
-    } else {
-        gluLookAt(olhoX, olhoY, olhoZ,
-                  cabecaX,                               /* olha o personagem, */
-                  cabecaY + dy * DISTANCIA_CAMERA,       /* inclinado pelo pitch */
-                  cabecaZ,
-                  0.0, 1.0, 0.0);
-    }
+   gluLookAt(olhoX, olhoY, olhoZ, olhoX + dx, olhoY + dy, olhoZ + dz, 0.0, 1.0, 0.0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3582,16 +3580,9 @@ void raioDaMira(float *ox, float *oy, float *oz, float *dx, float *dy, float *dz
     *inicio = 0.0f;
 
     if (modoCamera == TERCEIRA_PESSOA) {
-        float alvoX = jogadorX;
-        float alvoY = jogadorY + ALTURA_OLHOS + *dy * DISTANCIA_CAMERA;
-        float alvoZ = jogadorZ;
-        float vx = alvoX - *ox, vy = alvoY - *oy, vz = alvoZ - *oz;
-        float comprimento = sqrtf(vx * vx + vy * vy + vz * vz);
-
-        *dx = vx / comprimento;
-        *dy = vy / comprimento;
-        *dz = vz / comprimento;
-        *inicio = comprimento;
+        float vx = jogadorX - *ox, vy = (jogadorY + ALTURA_OLHOS) - *oy, vz = jogadorZ - *oz;
+        float proj = vx * (*dx) + vy * (*dy) + vz * (*dz);
+        *inicio = proj > 0.0f ? proj : 0.0f;
     }
     *fim = *inicio + ALCANCE;
 }
