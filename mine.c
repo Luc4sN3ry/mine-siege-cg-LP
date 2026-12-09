@@ -755,6 +755,7 @@ void atualiza(void);
 
 /* Interface e estados do jogo. */
 typedef enum {
+    ESTADO_SPLASH,
     ESTADO_MENU_PRINCIPAL,
     ESTADO_JOGANDO,
     ESTADO_PAUSADO,
@@ -763,6 +764,7 @@ typedef enum {
 
 extern EstadoJogo estadoJogo;
 extern int botaoSelecionado;
+extern float tempoSplash;
 
 void iniciaInterface(void);
 void terminaInterface(void);
@@ -984,11 +986,16 @@ static TexturaUI carregaUmaTexturaUI(const char *nome)
     return resultado;
 }
 
+TexturaUI texturaSplashUnifap;
+TexturaUI texturaSplashCurso;
+
 void carregaTexturasUI(void)
 {
     texturaLogo = carregaUmaTexturaUI("assets/ui/ui_logo.ppm");
     texturaSubtitulo = carregaUmaTexturaUI("assets/ui/ui_subtitulo.ppm");
     texturaVersao = carregaUmaTexturaUI("assets/ui/ui_versao.ppm");
+    texturaSplashUnifap = carregaUmaTexturaUI("assets/ui/splash_unifap.ppm");
+    texturaSplashCurso = carregaUmaTexturaUI("assets/ui/splash_curso.ppm");
 }
 
 /* ------------------------------------------------------------------ */
@@ -4621,6 +4628,15 @@ void teclado(unsigned char tecla, int x, int y)
 
     teclas[tolower(tecla)] = 1;             /* estado: para as ações contínuas */
 
+    if (estadoJogo == ESTADO_SPLASH) {
+        if (tecla == 27 || tecla == 13 || tecla == ' ') {
+            estadoJogo = ESTADO_MENU_PRINCIPAL;
+            botaoSelecionado = 0;
+            glutPostRedisplay();
+        }
+        return;
+    }
+
     if (estadoJogo == ESTADO_MENU_PRINCIPAL) {
         if (tecla == 27 || tolower(tecla) == 'q') exit(0);
         if (tecla == 9) {
@@ -4846,6 +4862,15 @@ void cliqueMouse(int botao, int estado, int x, int y)
 {
     if (estado != GLUT_DOWN) return;
 
+    if (estadoJogo == ESTADO_SPLASH) {
+        if (botao == GLUT_LEFT_BUTTON) {
+            estadoJogo = ESTADO_MENU_PRINCIPAL;
+            botaoSelecionado = 0;
+            glutPostRedisplay();
+        }
+        return;
+    }
+
     if (estadoJogo == ESTADO_MENU_PRINCIPAL ||
         estadoJogo == ESTADO_PAUSADO ||
         estadoJogo == ESTADO_INSTRUCOES) {
@@ -4938,6 +4963,16 @@ static void atualizaJogo(void)
     float dt = (agora - ultimoTempo) / 1000.0f;
     ultimoTempo = agora;
     if (dt > DT_MAXIMO) dt = DT_MAXIMO;
+
+    if (estadoJogo == ESTADO_SPLASH) {
+        tempoSplash += dt;
+        if (tempoSplash >= 7.5f) {
+            estadoJogo = ESTADO_MENU_PRINCIPAL; /* ou fechaMenu(); se quiser ir direto pro mapa */
+            botaoSelecionado = 0;
+        }
+        glutPostRedisplay();
+        return;
+    }
 
     if (estadoJogo != ESTADO_JOGANDO) {
         glutPostRedisplay();
@@ -5072,9 +5107,10 @@ void atualiza(void)
 /* ================================================================== */
 
 
-EstadoJogo estadoJogo = ESTADO_MENU_PRINCIPAL;
+EstadoJogo estadoJogo = ESTADO_SPLASH;
 int botaoSelecionado = 0;
 int fpsExibido = 0;
+float tempoSplash = 0.0f;
 
 void abreMenu(void)
 {
@@ -5590,8 +5626,89 @@ void movimentoInterface(int x, int y)
     }
 }
 
+static void desenhaSplash(void)
+{
+    float duracaoEtapa = 2.5f;
+    int etapa = (int)(tempoSplash / duracaoEtapa); /* 0 = UNIFAP, 1 = Curso, 2 = Nomes */
+    float tEtapa = tempoSplash - (etapa * duracaoEtapa);
+    float alpha = 1.0f;
+    float cx = larguraJanela / 2.0f;
+    float cy = alturaJanela / 2.0f;
+
+    if (etapa > 2) etapa = 2;
+
+    /* Fade-in nos primeiros 0.6s e fade-out (sumindo) nos ultimos 0.7s */
+    if (tEtapa < 0.6f) {
+        alpha = tEtapa / 0.6f;
+    } else if (tEtapa > (duracaoEtapa - 0.7f)) {
+        alpha = (duracaoEtapa - tEtapa) / 0.7f;
+    }
+    if (alpha < 0.0f) alpha = 0.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+
+    /* Fundo branco */
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    retangulo(0, 0, larguraJanela, alturaJanela);
+
+    if (etapa == 0 && texturaSplashUnifap.id != 0) {
+        float h = 210.0f;
+        float w = h * ((float)texturaSplashUnifap.largura / (float)texturaSplashUnifap.altura);
+        desenhaImagemUI(&texturaSplashUnifap, cx - w / 2.0f, cy - h / 2.0f + 22.0f, w, h);
+
+        /* Veu branco por cima para o efeito de surgir e sumir suavemente */
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f - alpha);
+        retangulo(cx - w / 2.0f - 4.0f, cy - h / 2.0f + 18.0f,
+                  cx + w / 2.0f + 4.0f, cy + h / 2.0f + 26.0f);
+
+        glColor4f(0.08f, 0.14f, 0.28f, alpha);
+        desenhaTextoCentralizado(FONTE_TITULO, cx, cy - h / 2.0f - 16.0f,
+                                 "UNIVERSIDADE FEDERAL DO AMAPA");
+        glDisable(GL_BLEND);
+
+    } else if (etapa == 1 && texturaSplashCurso.id != 0) {
+        float h = 210.0f;
+        float w = h * ((float)texturaSplashCurso.largura / (float)texturaSplashCurso.altura);
+        desenhaImagemUI(&texturaSplashCurso, cx - w / 2.0f, cy - h / 2.0f + 22.0f, w, h);
+
+        /* Veu branco por cima para o efeito de surgir e sumir suavemente */
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(1.0f, 1.0f, 1.0f, 1.0f - alpha);
+        retangulo(cx - w / 2.0f - 4.0f, cy - h / 2.0f + 18.0f,
+                  cx + w / 2.0f + 4.0f, cy + h / 2.0f + 26.0f);
+
+        glColor4f(0.12f, 0.12f, 0.16f, alpha);
+        desenhaTextoCentralizado(FONTE_TITULO, cx, cy - h / 2.0f - 16.0f,
+                                 "CIENCIA DA COMPUTACAO");
+        glDisable(GL_BLEND);
+
+    } else {
+        /* Etapa 3: Nomes dos desenvolvedores */
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0.45f, 0.45f, 0.50f, alpha);
+        desenhaTextoCentralizado(FONTE, cx, cy + 24.0f, "DESENVOLVIDO POR");
+
+        glColor4f(0.10f, 0.10f, 0.12f, alpha);
+        desenhaTextoCentralizado(FONTE_TITULO, cx, cy - 12.0f,
+                                 "Lucas Eduardo  &  Paula");
+        glDisable(GL_BLEND);
+    }
+
+    glColor3f(0.65f, 0.65f, 0.68f);
+    desenhaTextoCentralizado(FONTE, cx, 24.0f,
+                             "Pressione ENTER ou clique para pular");
+}
+
 void desenhaInterface(void)
 {
+    if (estadoJogo == ESTADO_SPLASH) {
+        desenhaSplash();
+        return;
+    }
+    
     if (estadoJogo == ESTADO_JOGANDO) {
         desenhaMira();
         desenhaBarraItens();
