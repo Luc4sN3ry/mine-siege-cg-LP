@@ -4218,7 +4218,7 @@ typedef struct {
 
 static S11Particula particulas[S11_CAPACIDADE];
 static ma_engine motorAudio;
-static ma_sound somFogo, somAgua, somDia, somNoite;
+static ma_sound somFogo, somAgua, somDia, somNoite, somMenu;
 static int audioOK = 0, loopsOK = 0;
 static float passoAntigoX = 0, passoAntigoZ = 0, passosAcumulados = 0;
 static int primeiroPasso = 1, estavaNaAgua = 0;
@@ -4329,6 +4329,10 @@ int s11_init(void)
     if (iniciaLoop(&somAgua,  "sons/agua.wav",  1)) loopsOK |= 2;
     if (iniciaLoop(&somDia,   "sons/dia.wav",   0)) loopsOK |= 4;
     if (iniciaLoop(&somNoite, "sons/noite.wav", 0)) loopsOK |= 8;
+    if (iniciaLoop(&somMenu, "sons/menu_musica.wav", 0)) {
+        loopsOK |= 16;
+        ma_sound_set_volume(&somMenu, 0.75f);
+    }
     return 1;
 }
 
@@ -4339,6 +4343,7 @@ void s11_shutdown(void)
     if (loopsOK & 2) ma_sound_uninit(&somAgua);
     if (loopsOK & 4) ma_sound_uninit(&somDia);
     if (loopsOK & 8) ma_sound_uninit(&somNoite);
+    if (loopsOK & 16) ma_sound_uninit(&somMenu);
     ma_engine_uninit(&motorAudio);
     audioOK = 0; loopsOK = 0;
 }
@@ -5127,6 +5132,7 @@ void fechaMenu(void)
 {
     EstadoJogo estadoAnterior = estadoJogo;
     estadoJogo = ESTADO_JOGANDO;
+    if (audioOK && (loopsOK & 16)) ma_sound_set_volume(&somMenu, 0.0f);
     capturaCursor();
 #if DEMO_UI_PAUSE_CLOCK
     /* O menu principal não deve gerar um arremesso ao iniciar. O defeito
