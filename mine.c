@@ -248,7 +248,18 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define ZUMBI_CALCA  21
 #define ZUMBI_DANO   22 /* o inimigo todo fica vermelho ao ser atingido */
 #define MACA         23 /* item: maçã, só aparece solta no chão          */
-#define NUM_TIPOS    24 /* tamanho dos vetores indexados pelo tipo */
+#define MADEIRA_TABUA    24
+#define TIJOLO           25
+#define OBSIDIANA        26
+#define CRISTAL          27
+#define MESA_CRIACAO     28
+#define MESA_REPARO      29
+#define LANTERNA         30
+#define ARBUSTO_SECO     31
+#define LAVA             32
+#define TNT              33
+#define PEDRA_VULCANICA  34
+#define NUM_TIPOS        35 /* tamanho dos vetores indexados pelo tipo */
 
 /* Em que passada de desenho cada tipo entra (ver desenhaOpacos):
    opacos primeiro, depois o recorte (folhas, com vazados) e por último
@@ -315,7 +326,8 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 /* ------------------------------------------------------------------ */
 
 #define ARQUIVO_ATLAS    "atlas.ppm"
-#define CELULAS_POR_LADO 4      /* N: o atlas tem N x N células */
+#define CELULAS_POR_LADO 8      /* 8 células por linha */
+#define CELULAS_POR_LINHA 4     /* 4 linhas de células */
 #define TAMANHO_CELULA   16     /* pixels de lado de cada célula */
 
 #define CEL_GRAMA_TOPO  0
@@ -329,6 +341,17 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define CEL_AGUA        8
 #define CEL_AREIA       9
 #define CEL_NEVE        10
+#define CEL_MADEIRA_TABUA   12
+#define CEL_TIJOLO          13
+#define CEL_OBSIDIAN        14
+#define CEL_CRISTAL         15
+#define CEL_MESA_CRIACAO    16
+#define CEL_MESA_REPARO     17
+#define CEL_LANTERNA        18
+#define CEL_ARBUSTO_SECO    19
+#define CEL_LAVA            20
+#define CEL_TNT             21
+#define CEL_PEDRA_VULCANICA 22
 #define SEM_TEXTURA     (-1)    /* nuvem e personagem: cor sólida */
 /* As 6 faces de um bloco, uma por bit, para dizer quais desenhar:
    FACE_TOPO | FACE_BASE são só o topo e a base */
@@ -344,6 +367,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
    carregamento: o PPM não tem canal alfa */
 #define ALFA_VIDRO 102          /* 0,4 */
 #define ALFA_AGUA  153          /* 0,6 */
+#define ALFA_CRISTAL 128        /* 0,5 */
 
 /* ------------------------------------------------------------------ */
 /* Personagem                                                         */
@@ -463,7 +487,8 @@ void carregaTexturasUI(void);
 
 /* 2. célula do atlas de cada face */
 int  celulaDaFace(int tipo, int face);
-void coordenadasDaCelula(int celula, float *s0, float *t0, float *lado);
+void coordenadasDaCelula(int celula, float *s0, float *t0,
+                         float *ladoS, float *ladoT);
 
 /* 3. passada de cada tipo e faces que um vizinho esconde */
 int  passadaDoBloco(int tipo);
@@ -578,7 +603,8 @@ void s11_splash(float x, float y, float z);
 void s11_land(float x, float y, float z, int blocoPes);
 /* billboard: geometria dos itens da semana 8, também usada pelas partículas */
 void desenhaBillboard(float meiaLargura, float base, float topo,
-                      int texturizado, float s0, float t0, float lado);
+                      int texturizado, float s0, float t0,
+                      float ladoS, float ladoT);
 
 /* geração procedural (semana 12) */
 static float suave(float t);        /* 3t^2 - 2t^3, definida em CÂMERA */
@@ -877,6 +903,7 @@ unsigned char *converteRGBA(const unsigned char *rgb, int l, int a)
         }
         else if (celula == CEL_VIDRO) rgba[4*i+3] = ALFA_VIDRO;
         else if (celula == CEL_AGUA)  rgba[4*i+3] = ALFA_AGUA;
+        else if (celula == CEL_CRISTAL) rgba[4*i+3] = ALFA_CRISTAL;
 
     }
     return rgba;
@@ -914,7 +941,7 @@ void carregaAtlas(void)
     unsigned char *rgb = lerPPM(ARQUIVO_ATLAS, &l, &a);
 
     if (rgb == NULL || l != CELULAS_POR_LADO * TAMANHO_CELULA ||
-                       a != CELULAS_POR_LADO * TAMANHO_CELULA) {
+                       a != CELULAS_POR_LINHA * TAMANHO_CELULA) {
         printf("Erro: não consegui ler %s (rode o jogo de dentro da pasta do projeto)\n",
                ARQUIVO_ATLAS);
         exit(1);
@@ -1031,6 +1058,17 @@ int celulaDaFace(int tipo, int face)
         case VIDRO: return CEL_VIDRO;
         case AREIA: return CEL_AREIA;
         case NEVE:  return CEL_NEVE;
+        case MADEIRA_TABUA: return CEL_MADEIRA_TABUA;
+        case TIJOLO: return CEL_TIJOLO;
+        case OBSIDIANA: return CEL_OBSIDIAN;
+        case CRISTAL: return CEL_CRISTAL;
+        case MESA_CRIACAO: return CEL_MESA_CRIACAO;
+        case MESA_REPARO: return CEL_MESA_REPARO;
+        case LANTERNA: return CEL_LANTERNA;
+        case ARBUSTO_SECO: return CEL_ARBUSTO_SECO;
+        case LAVA: return CEL_LAVA;
+        case TNT: return CEL_TNT;
+        case PEDRA_VULCANICA: return CEL_PEDRA_VULCANICA;
         default:    return SEM_TEXTURA;
     }
 }
@@ -1047,11 +1085,13 @@ int celulaDaFace(int tipo, int face)
 /* 0,75 e t de 0,25 a 0,50.                                           */
 /* ------------------------------------------------------------------ */
 
-void coordenadasDaCelula(int celula, float *s0, float *t0, float *lado)
+void coordenadasDaCelula(int celula, float *s0, float *t0,
+                         float *ladoS, float *ladoT)
 {
-    *lado = 1.0f / CELULAS_POR_LADO;
-    *s0 = (celula % CELULAS_POR_LADO) * *lado;
-    *t0 = (celula / CELULAS_POR_LADO) * *lado;
+    *ladoS = 1.0f / CELULAS_POR_LADO;
+    *ladoT = 1.0f / CELULAS_POR_LINHA;
+    *s0 = (celula % CELULAS_POR_LADO) * *ladoS;
+    *t0 = (celula / CELULAS_POR_LADO) * *ladoT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1065,10 +1105,10 @@ void coordenadasDaCelula(int celula, float *s0, float *t0, float *lado)
 
 int passadaDoBloco(int tipo)
 {
-    if (tipo == FOLHA || tipo == PLANTA)
+    if (tipo == FOLHA || tipo == PLANTA || tipo == ARBUSTO_SECO)
         return PASSADA_RECORTE;
 
-    if (tipo == VIDRO || tipo == AGUA)
+    if (tipo == VIDRO || tipo == AGUA || tipo == CRISTAL)
         return PASSADA_TRANSLUCIDA;
 
     return PASSADA_OPACA;
@@ -1101,7 +1141,7 @@ int blocoOpaco(int tipo)
 int faceVisivel(int tipo, int vizinho)
 {
     if (blocoOpaco(vizinho)) return 0;
-    if (vizinho == tipo && (tipo == AGUA || tipo == VIDRO)) return 0;
+    if (vizinho == tipo && (tipo == AGUA || tipo == VIDRO || tipo == CRISTAL)) return 0;
     return 1;
 }
 
@@ -1199,16 +1239,17 @@ void casinhaEm(int x, int z)
    reaproveitada pelas partículas. Um quadrado vertical, girado pelo yaw
    da câmera, de base a topo em y e de -meiaLargura a meiaLargura em x. */
 void desenhaBillboard(float meiaLargura, float base, float topo,
-                      int texturizado, float s0, float t0, float lado)
+                      int texturizado, float s0, float t0,
+                      float ladoS, float ladoT)
 {
     glPushMatrix();
     glRotatef(-yaw, 0.0f, 1.0f, 0.0f);      /* acompanha a direção da câmera */
     glBegin(GL_QUADS);
-    if (texturizado) glTexCoord2f(s0, t0 + lado);
+    if (texturizado) glTexCoord2f(s0, t0 + ladoT);
     glVertex3f(-meiaLargura, base, 0.0f);
-    if (texturizado) glTexCoord2f(s0 + lado, t0 + lado);
+    if (texturizado) glTexCoord2f(s0 + ladoS, t0 + ladoT);
     glVertex3f(meiaLargura, base, 0.0f);
-    if (texturizado) glTexCoord2f(s0 + lado, t0);
+    if (texturizado) glTexCoord2f(s0 + ladoS, t0);
     glVertex3f(meiaLargura, topo, 0.0f);
     if (texturizado) glTexCoord2f(s0, t0);
     glVertex3f(-meiaLargura, topo, 0.0f);
@@ -1218,11 +1259,11 @@ void desenhaBillboard(float meiaLargura, float base, float topo,
 
 void desenhaItem(int celula)
 {
-    float s0 = 0, t0 = 0, lado = 0;
+    float s0 = 0, t0 = 0, ladoS = 0, ladoT = 0;
     int texturizado = celula != SEM_TEXTURA;
 
     if (texturizado) {
-        coordenadasDaCelula(celula, &s0, &t0, &lado);
+        coordenadasDaCelula(celula, &s0, &t0, &ladoS, &ladoT);
         glEnable(GL_TEXTURE_2D);
         glColor3f(1.0f, 1.0f, 1.0f);
     } else {                                /* maçã provisória: vermelha */
@@ -1231,19 +1272,18 @@ void desenhaItem(int celula)
     }
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f);
-    desenhaBillboard(0.45f, 0.0f, 0.7f, texturizado, s0, t0, lado);
+    desenhaBillboard(0.45f, 0.0f, 0.7f, texturizado, s0, t0, ladoS, ladoT);
     glColor3f(1.0f, 1.0f, 1.0f);
     glEnable(GL_FOG);
     glEnable(GL_LIGHTING);
     glEnable(GL_TEXTURE_2D);
 }
 
-void desenhaPlanta(int x, int y, int z)
+void desenhaPlantaDaCelula(int x, int y, int z, int celula)
 {
-    float s0, t0, lado;
+    float s0, t0, ladoS, ladoT;
 
-    /* Obtém as coordenadas da textura da folha no atlas */
-    coordenadasDaCelula(CEL_FOLHA, &s0, &t0, &lado);
+    coordenadasDaCelula(celula, &s0, &t0, &ladoS, &ladoT);
 
     /* Desliga o descarte de faces traseiras.
        Assim, a planta aparece dos dois lados. */
@@ -1263,13 +1303,13 @@ void desenhaPlanta(int x, int y, int z)
     /* Primeiro plano: diagonal de um canto ao outro */
     glBegin(GL_QUADS);
 
-        glTexCoord2f(s0,       t0 + lado);
+        glTexCoord2f(s0,       t0 + ladoT);
         glVertex3f(0.15f, 0.0f, 0.15f);
 
-        glTexCoord2f(s0 + lado, t0 + lado);
+        glTexCoord2f(s0 + ladoS, t0 + ladoT);
         glVertex3f(0.85f, 0.0f, 0.85f);
 
-        glTexCoord2f(s0 + lado, t0);
+        glTexCoord2f(s0 + ladoS, t0);
         glVertex3f(0.85f, 0.9f, 0.85f);
 
         glTexCoord2f(s0,       t0);
@@ -1280,13 +1320,13 @@ void desenhaPlanta(int x, int y, int z)
     /* Segundo plano: diagonal cruzada com o primeiro */
     glBegin(GL_QUADS);
 
-        glTexCoord2f(s0,       t0 + lado);
+        glTexCoord2f(s0,       t0 + ladoT);
         glVertex3f(0.15f, 0.0f, 0.85f);
 
-        glTexCoord2f(s0 + lado, t0 + lado);
+        glTexCoord2f(s0 + ladoS, t0 + ladoT);
         glVertex3f(0.85f, 0.0f, 0.15f);
 
-        glTexCoord2f(s0 + lado, t0);
+        glTexCoord2f(s0 + ladoS, t0);
         glVertex3f(0.85f, 0.9f, 0.15f);
 
         glTexCoord2f(s0,       t0);
@@ -1300,6 +1340,16 @@ void desenhaPlanta(int x, int y, int z)
        planta é desenhada no meio da passada de recorte, e desligá-lo aqui
        deixaria sem os vazados as folhas desenhadas depois dela */
     glEnable(GL_CULL_FACE);
+}
+
+void desenhaPlanta(int x, int y, int z)
+{
+    desenhaPlantaDaCelula(x, y, z, CEL_FOLHA);
+}
+
+void desenhaArbustoSeco(int x, int y, int z)
+{
+    desenhaPlantaDaCelula(x, y, z, CEL_ARBUSTO_SECO);
 }
 
 
@@ -1355,6 +1405,8 @@ static void desenhaBlocosDoPedaco(Pedaco *p, int passada)
 
                 if (tipo == PLANTA)
                     desenhaPlanta(x0 + lx, y, z0 + lz);
+                else if (tipo == ARBUSTO_SECO)
+                    desenhaArbustoSeco(x0 + lx, y, z0 + lz);
                 else
                     blocoEm(tipo, x0 + lx, y, z0 + lz);
             }
@@ -1417,6 +1469,10 @@ static void desenhaAgrupadoDoPedaco(Pedaco *p, int passada)
 #endif
                     if (tipo == PLANTA) {       /* planos cruzados: à parte */
                         desenhaPlanta(x, y, z);
+                        continue;
+                    }
+                    if (tipo == ARBUSTO_SECO) {
+                        desenhaArbustoSeco(x, y, z);
                         continue;
                     }
                     faces = facesVisiveis(x, y, z);
@@ -1769,6 +1825,17 @@ void aplicaMaterial(int tipo)
     } else if (tipo == NUVEM) {
         especular[0] = especular[1] = especular[2] = 0.18f;
         brilho = 18.0f;
+    } else if (tipo == CRISTAL) {
+        especular[0] = especular[1] = especular[2] = 0.82f;
+        brilho = 80.0f;
+    } else if (tipo == OBSIDIANA) {
+        especular[0] = especular[1] = especular[2] = 0.50f;
+        brilho = 38.0f;
+    } else if (tipo == LANTERNA || tipo == LAVA) {
+        especular[0] = 0.45f;
+        especular[1] = 0.25f;
+        especular[2] = 0.10f;
+        brilho = 24.0f;
     }
 
     glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, ambiente);
@@ -2159,10 +2226,11 @@ static void facesDoBloco(int tipo, float tom, int faces,
                 s[0]=0; s[1]=1; s[2]=1; s[3]=0;
                 t[0]=1; t[1]=1; t[2]=0; t[3]=0;
             } else {
-                float s0, t0, lado;
-                coordenadasDaCelula(celulaDaFace(tipo, bitDaFace[f]), &s0, &t0, &lado);
-                s[0]=s0; s[1]=s0+lado; s[2]=s0+lado; s[3]=s0;
-                t[0]=t0+lado; t[1]=t0+lado; t[2]=t0; t[3]=t0;
+                float s0, t0, ladoS, ladoT;
+                coordenadasDaCelula(celulaDaFace(tipo, bitDaFace[f]),
+                                    &s0, &t0, &ladoS, &ladoT);
+                s[0]=s0; s[1]=s0+ladoS; s[2]=s0+ladoS; s[3]=s0;
+                t[0]=t0+ladoT; t[1]=t0+ladoT; t[2]=t0; t[3]=t0;
             }
             glColor3f(1.0f, 1.0f, 1.0f);
             for (v = 0; v < 4; v++) {
@@ -2883,7 +2951,8 @@ void iniciaMundo(void)
 }
 
 const int tiposItens[NUM_ITENS] = {
-    GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO
+    MADEIRA_TABUA, TIJOLO, PEDRA_VULCANICA, OBSIDIANA, CRISTAL,
+    MESA_CRIACAO, MESA_REPARO, LANTERNA, TNT
 };
 int itemSelecionado = 0;
 
@@ -4515,7 +4584,7 @@ static void desenhaParticula(S11Particula *q)
     glColor4f(q->r, q->g, q->b, q->alpha);
     glPushMatrix();
     glTranslatef(q->x, q->y, q->z);
-    desenhaBillboard(c, -c, c, 0, 0, 0, 0);
+    desenhaBillboard(c, -c, c, 0, 0, 0, 0, 0);
     glPopMatrix();
 }
 
@@ -5894,6 +5963,17 @@ const char *nomeDoTipo(int tipo)
         case ZUMBI_PELE: return "Carne";
         case PLANTA: return "Muda";
         case MACA:   return "Maca";
+        case MADEIRA_TABUA: return "Madeira em tabuas";
+        case TIJOLO: return "Tijolo";
+        case OBSIDIANA: return "Obsidiana";
+        case CRISTAL: return "Cristal";
+        case MESA_CRIACAO: return "Mesa de criacao";
+        case MESA_REPARO: return "Mesa de reparo";
+        case LANTERNA: return "Lanterna";
+        case ARBUSTO_SECO: return "Arbusto seco";
+        case LAVA: return "Lava";
+        case TNT: return "TNT";
+        case PEDRA_VULCANICA: return "Pedra vulcanica";
         default:     return "?";
     }
 }
