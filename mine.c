@@ -988,6 +988,7 @@ static TexturaUI carregaUmaTexturaUI(const char *nome)
 
 TexturaUI texturaSplashUnifap;
 TexturaUI texturaSplashCurso;
+TexturaUI texturaMenuBg;
 
 void carregaTexturasUI(void)
 {
@@ -996,6 +997,7 @@ void carregaTexturasUI(void)
     texturaVersao = carregaUmaTexturaUI("assets/ui/ui_versao.ppm");
     texturaSplashUnifap = carregaUmaTexturaUI("assets/ui/splash_unifap.ppm");
     texturaSplashCurso = carregaUmaTexturaUI("assets/ui/splash_curso.ppm");
+    texturaMenuBg = carregaUmaTexturaUI("assets/ui/menu_bg.ppm");
 }
 
 /* ------------------------------------------------------------------ */
@@ -5319,7 +5321,7 @@ static void desenhaIdentidadeMenuPrincipal(void)
                     larguraSubtitulo, alturaSubtitulo);
     desenhaImagemUI(&texturaVersao, 20.0f, 20.0f,
                     larguraVersao, alturaVersao);
-}
+} 
 
 static int numeroBotoesTela(void)
 {
@@ -5377,17 +5379,44 @@ static int pontoNoBotao(int x, int y, int indice)
 static void desenhaBotao(int indice, const char *texto)
 {
     float x0, y0, x1, y1;
+    int selecionado = (indice == botaoSelecionado);
     limitesBotao(indice, &x0, &y0, &x1, &y1);
 
+    glDisable(GL_TEXTURE_2D);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4f(indice == botaoSelecionado ? 0.10f : 0.06f,
-              indice == botaoSelecionado ? 0.65f : 0.18f,
-              indice == botaoSelecionado ? 0.95f : 0.25f, 0.95f);
+
+    /* Borda externa estilo bloco voxel */
+    if (selecionado)
+        glColor4f(0.95f, 0.36f, 0.08f, 0.98f);
+    else
+        glColor4f(0.28f, 0.16f, 0.16f, 0.95f);
+    retangulo(x0 - 3.0f, y0 - 3.0f, x1 + 3.0f, y1 + 3.0f);
+
+    /* Corpo do botao */
+    if (selecionado)
+        glColor4f(0.32f, 0.10f, 0.07f, 0.96f);
+    else
+        glColor4f(0.13f, 0.10f, 0.11f, 0.94f);
     retangulo(x0, y0, x1, y1);
+
+    /* Realce superior estilo pedra chanfrada */
+    if (selecionado)
+        glColor4f(1.0f, 0.58f, 0.20f, 0.45f);
+    else
+        glColor4f(0.45f, 0.35f, 0.35f, 0.25f);
+    retangulo(x0, y1 - 3.0f, x1, y1);
+
     glDisable(GL_BLEND);
 
-    glColor3f(1.0f, 1.0f, 1.0f);
+    /* Sombra e texto */
+    glColor3f(0.05f, 0.02f, 0.02f);
+    desenhaTextoCentralizado(FONTE_TITULO, (x0 + x1) / 2.0f + 2.0f, y0 + 21.0f, texto);
+
+    if (selecionado)
+        glColor3f(1.0f, 0.88f, 0.45f);
+    else
+        glColor3f(0.92f, 0.88f, 0.86f);
     desenhaTextoCentralizado(FONTE_TITULO, (x0 + x1) / 2.0f, y0 + 23.0f, texto);
 }
 
@@ -5702,6 +5731,61 @@ static void desenhaSplash(void)
                              "Pressione ENTER ou clique para pular");
 }
 
+static void desenhaFundoMenuAnimado(void)
+{
+    float t = glutGet(GLUT_ELAPSED_TIME) * 0.001f;
+    float pulso = 0.5f + 0.5f * sinf(t * 3.6f);
+    int i;
+
+    glClearColor(0.08f, 0.02f, 0.02f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    if (texturaMenuBg.id != 0) {
+        desenhaImagemUI(&texturaMenuBg, 0.0f, 0.0f,
+                        (float)larguraJanela, (float)alturaJanela);
+    } else {
+        glDisable(GL_TEXTURE_2D);
+        glColor3f(0.14f, 0.04f, 0.04f);
+        retangulo(0, 0, larguraJanela, alturaJanela);
+    }
+
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    /* Brilho quente sutil nos focos de incendio da arte (guarita e placa UNIFAP) */
+    glColor4f(1.0f, 0.42f, 0.08f, 0.06f + 0.07f * pulso);
+    retangulo(larguraJanela * 0.14f, alturaJanela * 0.62f,
+              larguraJanela * 0.28f, alturaJanela * 0.78f);
+
+    glColor4f(1.0f, 0.45f, 0.10f, 0.06f + 0.08f * sinf(t * 4.4f + 1.2f));
+    retangulo(larguraJanela * 0.76f, alturaJanela * 0.34f,
+              larguraJanela * 0.92f, alturaJanela * 0.52f);
+
+    /* Particulas incandescentes (brasas) subindo pela tela */
+    for (i = 0; i < 42; i++) {
+        float seed = (float)(i * 73 + 19);
+        float velY = 28.0f + (i % 8) * 9.5f;
+        float yBrasa = fmodf(t * velY + seed * 17.0f, (float)alturaJanela);
+        float baseX = fmodf(seed * 53.0f, (float)larguraJanela);
+        float xBrasa = baseX + sinf(t * 2.2f + i * 0.7f) * 20.0f;
+        float tam = (i % 4 == 0) ? 4.5f : ((i % 2 == 0) ? 3.2f : 2.2f);
+        float fade = 1.0f - (yBrasa / (float)alturaJanela);
+        float cintilar = 0.65f + 0.35f * sinf(t * 8.0f + i * 1.9f);
+
+        if (i % 3 == 0)
+            glColor4f(1.0f, 0.72f, 0.22f, 0.90f * fade * cintilar);
+        else if (i % 3 == 1)
+            glColor4f(1.0f, 0.42f, 0.08f, 0.85f * fade * cintilar);
+        else
+            glColor4f(0.95f, 0.20f, 0.04f, 0.80f * fade * cintilar);
+
+        retangulo(xBrasa, yBrasa, xBrasa + tam, yBrasa + tam);
+    }
+
+    glDisable(GL_BLEND);
+}
+
 void desenhaInterface(void)
 {
     if (estadoJogo == ESTADO_SPLASH) {
@@ -5730,8 +5814,20 @@ void desenhaInterface(void)
     }
 
     if (estadoJogo == ESTADO_MENU_PRINCIPAL) {
-        desenhaIdentidadeMenuPrincipal();
+        desenhaFundoMenuAnimado();
+        /*desenhaIdentidadeMenuPrincipal();*/
     } else {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0.0f, 0.0f, 0.0f, 0.50f);
+        retangulo(0, 0, larguraJanela, alturaJanela);
+        glDisable(GL_BLEND);
+
+        if (estadoJogo == ESTADO_INSTRUCOES) {
+            desenhaInstrucoes();
+            return;
+        }
+
         glColor3f(1.0f, 0.86f, 0.30f);
         desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f,
                                  alturaJanela * 0.72f, "PAUSADO");
