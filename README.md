@@ -56,6 +56,7 @@ sons em `sons/`.
 | Botao esquerdo | Quebrar bloco ou atacar |
 | Botao direito | Colocar o bloco selecionado |
 | `1` a `9` ou roda do mouse | Selecionar item |
+| `E` | Abrir ou fechar o inventario |
 | `+` / `-` | Aproximar / afastar o campo de visao |
 | `Tab` | Liberar / capturar o cursor |
 | `F5` ou `V` | Alternar primeira / terceira pessoa |
@@ -66,6 +67,12 @@ sons em `sons/`.
 | `I` | Demonstracao de iluminacao |
 | `ESC` | Abrir / fechar a pausa |
 | `Q` | Sair de um menu |
+
+O personagem comeca com 10 blocos de terra, 10 de madeira em tabuas e 10 de
+pedra vulcanica; colocar um bloco consome uma unidade. Blocos novos coletados
+ocupam os espacos livres da barra rapida; quando ela enche, os tipos mais
+antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
+`1` a `9` e clique em um bloco para coloca-lo na barra.
 
 ## Arquitetura do projeto
 
@@ -78,12 +85,15 @@ por responsabilidades:
 - **Iluminacao:** luz ambiente, difusa, especular, luz direcional e pontual.
 - **Shaders GLSL:** efeitos especiais, agua, fogo e shader de lava planejado.
 - **Geracao do mundo:** ruido de valor com oitavas, chunks `16 x 16`,
-  arvores, vegetacao, agua, areia e neve.
+  arvores, vegetacao, agua, areia e neve. Regioes vulcanicas tambem surgem
+  por uma mascara procedural deterministica, com pedra vulcanica, lava,
+  obsidiana e arbustos secos.
 - **Geracao dinamica:** os chunks sao criados e descartados ao redor do jogador.
 - **Colisao e camera:** caixa AABB, movimento por tempo de quadro, gravidade,
   pulo e visual em primeira ou terceira pessoa.
 - **Selecao e construcao:** percurso da mira, contorno, quebra e colocacao
-  limitada a areas construiveis.
+  limitada a areas construiveis, com barra rapida de itens recentes e
+  inventario para os blocos restantes.
 - **Inimigos e gameplay:** perseguicao, ataques, vida, drops e estados do jogo.
 - **Audio:** eventos sonoros, variantes por tipo de bloco, passos posicionais
   e ambiente por meio de `miniaudio.h`.
@@ -168,6 +178,9 @@ ou mobilidade.
 | Condicao de vitoria | Sobreviver a 5 Ondas de Horda |
 | Novo efeito GLSL | Lava com ondulacao no Vertex Shader e brilho pulsante no Fragment Shader |
 | Particulas e sons | Brasas, faiscas e sons de armas, granada, lanca, Vampetas, sirene e rock |
+
+O bioma vulcanico ja e gerado conforme a semente e a exploracao do mundo. O
+desbloqueio vinculado as ondas depende do sistema de ondas, ainda planejado.
 
 ## Divisao sugerida
 

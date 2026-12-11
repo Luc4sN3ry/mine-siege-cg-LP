@@ -73,6 +73,7 @@
  *   Botão esq.   quebrar o bloco sob a mira, ou atacar um inimigo
  *   Botão dir.   colocar o bloco da barra, encostado na face mirada
  *   1 a 9, roda  escolher o espaço da barra de itens
+ *   E            abrir/fechar o inventário
  *   + -          aproximar / afastar (campo de visão)
  *   Tab          liberar / capturar o cursor; clique também captura
  *   F5 ou V      alternar terceira (início) / primeira pessoa
@@ -305,6 +306,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define PERSISTENCIA    0.5f  /* razão entre amplitudes */
 #define LACUNARIDADE    2.0f  /* razão entre frequências */
 #define NIVEL_AGUA      7     /* nível do mar: abaixo disso, água */
+#define NIVEL_LAVA      9     /* nível das lagoas no bioma vulcânico */
 #define FAIXA_AREIA     1     /* colunas até NIVEL_AGUA + isto viram areia */
 #define NIVEL_NEVE      16    /* colunas a partir desta altura têm neve
                                  no topo em vez de grama */
@@ -316,6 +318,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 /* canais do espalhamento: usos independentes do mesmo hash */
 #define CANAL_TERRENO   0u
 #define CANAL_VEGETACAO 1u
+#define CANAL_BIOMA     2u
 
 /* ------------------------------------------------------------------ */
 /* Atlas de texturas                                                  */
@@ -429,8 +432,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define FOLGA_CONTORNO 0.003f   /* o contorno é maior que o bloco por isso,
                                    para as linhas não brigarem com as faces
                                    no buffer de profundidade (semana 4) */
-#define CONSOME_ITENS  0        /* 1: colocar gasta um item do tipo (precisa
-                                   tê-lo recolhido); 0: blocos ilimitados */
+#define CONSOME_ITENS  1        /* colocar gasta um item do inventário */
 
 /* início do personagem (também usado ao reaparecer). A altura não é
    constante: depende do terreno gerado pela semente (posicaoInicial). */
@@ -541,11 +543,9 @@ void sujaTodosOsPedacos(void);
 extern Pedaco pedacos[MAX_PEDACOS]; /* a tabela dos pedaços ativos (ver MUNDO) */
 extern unsigned int semente;        /* semente do mundo (lida de argv em main) */
 
-/* Barra de itens da Semana 10. Os nove tipos são os blocos que o botão
-   direito coloca; o número de cada espaço é quantos itens daquele tipo
-   foram recolhidos (contagem[], da semana 9). */
+/* Barra rápida: guarda até nove tipos recentes de bloco. */
 #define NUM_ITENS 9
-extern const int tiposItens[NUM_ITENS];
+extern int tiposItens[NUM_ITENS];
 extern int itemSelecionado;
 
 /* desenho de um bloco */
@@ -711,6 +711,10 @@ typedef struct {
 extern Item itens[MAX_ITENS];
 extern int  numItens;
 extern int  contagem[NUM_TIPOS];    /* itens recolhidos, por tipo */
+extern int  tiposItens[NUM_ITENS];  /* tipos atualmente na barra rápida */
+extern int  inventarioAberto;
+static int tipoColocavel(int tipo);
+static void removeTipoEsgotado(int tipo);
 
 void criaItem(int tipo, float x, float y, float z);
 void atualizaItens(float dt);
@@ -798,6 +802,8 @@ void abreMenu(void);
 void fechaMenu(void);
 void alternaMenu(void);
 void desenhaInterface(void);
+void desenhaInventario(void);
+void cliqueInventario(int x, int y);
 void movimentoInterface(int x, int y);
 static int numeroBotoesTela(void);
 static void acionaBotaoTela(int indice);
@@ -2409,6 +2415,30 @@ float ruidoOitavas(float x, float z)
     return total / soma;
 }
 
+/* Máscara de bioma em escala continental. O limiar transforma o ruído
+   contínuo em regiões largas; o hash usa um canal próprio para manter
+   os limites independentes do relevo e da vegetação. */
+int biomaVulcanicoEm(int x, int z)
+{
+    float fx = (x + 173.0f) * 0.007f;
+    float fz = (z - 291.0f) * 0.007f;
+    float ix = floorf(fx), iz = floorf(fz);
+    int x0 = (int)ix, z0 = (int)iz;
+    float tx = suave(fx - ix), tz = suave(fz - iz);
+    float a = espalha(x0, z0, CANAL_BIOMA);
+    float b = espalha(x0 + 1, z0, CANAL_BIOMA);
+    float c = espalha(x0, z0 + 1, CANAL_BIOMA);
+    float d = espalha(x0 + 1, z0 + 1, CANAL_BIOMA);
+    float baixo = a + tx * (b - a);
+    float cima = c + tx * (d - c);
+    float mascara = baixo + tz * (cima - baixo);
+
+    /* Mantém o começo em terreno seguro; o bioma aparece ao explorar. */
+    if (abs(x - (int)INICIO_X) <= 40 && abs(z - (int)INICIO_Z) <= 40)
+        return 0;
+    return mascara > 0.62f;
+}
+
 /* ------------------------------------------------------------------ */
 /* Mapa de altura: a altura da coluna (x, z), em coordenadas de MUNDO.*/
 /*                                                                    */
@@ -2439,6 +2469,10 @@ int alturaDoTerreno(int x, int z)
 
     if (h < 1) h = 1;
     if (h > ALTURA_MUNDO - 10) h = ALTURA_MUNDO - 10;   /* cabe a árvore */
+    if (biomaVulcanicoEm(x, z)) {
+        /* Planaltos vulcânicos mais elevados, com depressões para lava. */
+        h = 6 + (h * 2) / 3;
+    }
     return h;
 }
 
@@ -2474,6 +2508,17 @@ void colunaEm(int x, int z)
 #endif
     int y;
 
+    if (biomaVulcanicoEm(x, z)) {
+        int topo = h > NIVEL_LAVA ? h : NIVEL_LAVA;
+        float r = espalha(x, z, CANAL_BIOMA);
+        for (y = 0; y <= topo; y++) {
+            if (y > h)                         colocaBloco(LAVA, x, y, z);
+            else if (y == h && r > 0.91f)      colocaBloco(OBSIDIANA, x, y, z);
+            else                               colocaBloco(PEDRA_VULCANICA, x, y, z);
+        }
+        return;
+    }
+
     /* sobe até o topo da coluna, ou até o nível da água se ela for mais
        baixa, para preencher lagos e mar */
     for (y = 0; y <= h || y <= NIVEL_AGUA; y++) {
@@ -2503,11 +2548,18 @@ int vegetacaoEm(int x, int z)
     int h = alturaDoTerreno(x, z);
     float r;
 
+    r = espalha(x, z, CANAL_VEGETACAO);
+    if (biomaVulcanicoEm(x, z)) {
+        if (h <= NIVEL_LAVA || (abs(x - (int)INICIO_X) <= RAIO_CLAREIRA &&
+                                abs(z - (int)INICIO_Z) <= RAIO_CLAREIRA))
+            return VAZIO;
+        return r < 0.035f ? ARBUSTO_SECO : VAZIO;
+    }
+
     if (h <= NIVEL_AGUA + FAIXA_AREIA || h >= NIVEL_NEVE) return VAZIO;
     if (abs(x - (int)INICIO_X) <= RAIO_CLAREIRA &&
         abs(z - (int)INICIO_Z) <= RAIO_CLAREIRA)
         return VAZIO;   /* clareira no início: nada tapa a câmera de trás */
-    r = espalha(x, z, CANAL_VEGETACAO);
     if (r < PROB_ARVORE)             return TRONCO;
     if (r < PROB_ARVORE + PROB_FLOR) return PLANTA;
     return VAZIO;
@@ -2778,7 +2830,7 @@ static void cenarioFixo(void)
 /*      (px * 16 + lx). Com as locais (lx, 0..15), todos os pedaços   */
 /*      sairiam iguais;                                               */
 /*   3. a vegetação, olhando também 2 colunas ALÉM da borda: a copa   */
-/*      tem raio 2, e uma árvore plantada no vizinho pode ter folhas  */
+/*      tem raio 2, e árvores e arbustos vizinhos podem entrar aqui;   */
 /*      dentro deste pedaço. colocaBloco grava só o que cai dentro;   */
 /*   4. o cenário fixo perto do início;                               */
 /*   5. as alterações do jogador que caem neste pedaço.               */
@@ -2810,6 +2862,8 @@ void geraPedaco(Pedaco *p, int px, int pz)
             int v = vegetacaoEm(x, z);
             if (v == TRONCO)      arvoreEm(x, z);
             else if (v == PLANTA) colocaBloco(PLANTA, x, alturaDoTerreno(x, z) + 1, z);
+            else if (v == ARBUSTO_SECO)
+                colocaBloco(ARBUSTO_SECO, x, alturaDoTerreno(x, z) + 1, z);
         }
 #endif
 
@@ -2937,24 +2991,28 @@ void saltoDemonstracao(void)
 
 /* ------------------------------------------------------------------ */
 /* Começo do jogo: gera os pedaços em volta do início, põe o          */
-/* personagem no chão e solta os itens iniciais para recolher.        */
+/* personagem no chão e prepara os materiais iniciais.                */
 /* ------------------------------------------------------------------ */
 
 void iniciaMundo(void)
 {
+    int i;
     posicaoInicial();
 
-    /* itens soltos perto do início (semana 8); caem até o chão */
-    criaItem(PLANTA, 11.5f, topoDaColuna(11, 10) + 1.05f, 10.5f);  /* muda */
-    criaItem(TERRA,  12.5f, topoDaColuna(12, 10) + 1.05f, 10.5f);
-    criaItem(MACA,   13.5f, topoDaColuna(13, 10) + 1.05f, 10.5f);
+    memset(contagem, 0, sizeof contagem);
+    for (i = 0; i < NUM_ITENS; i++) tiposItens[i] = VAZIO;
+    tiposItens[0] = TERRA;
+    tiposItens[1] = MADEIRA_TABUA;
+    tiposItens[2] = PEDRA_VULCANICA;
+    contagem[TERRA] = 10;
+    contagem[MADEIRA_TABUA] = 10;
+    contagem[PEDRA_VULCANICA] = 10;
+    itemSelecionado = 0;
 }
 
-const int tiposItens[NUM_ITENS] = {
-    MADEIRA_TABUA, TIJOLO, PEDRA_VULCANICA, OBSIDIANA, CRISTAL,
-    MESA_CRIACAO, MESA_REPARO, LANTERNA, TNT
-};
+int tiposItens[NUM_ITENS] = {0};
 int itemSelecionado = 0;
+int inventarioAberto = 0;
 
 
 /* ================================================================== */
@@ -3782,6 +3840,7 @@ void colocaBlocoMirado(void)
     int tipo = tiposItens[itemSelecionado];
     int anterior, ok, i;
 
+    if (!tipoColocavel(tipo)) return;
     if (!dentroDoMundo(alvo.ax, alvo.ay, alvo.az)) return;
     anterior = blocoNoMundo(alvo.ax, alvo.ay, alvo.az);
     if (anterior != VAZIO && anterior != AGUA) return;
@@ -3803,6 +3862,7 @@ void colocaBlocoMirado(void)
 
     if (CONSOME_ITENS) {
         contagem[tipo]--;
+        removeTipoEsgotado(tipo);
         tituloSujo = 1;
     }
     atualizaMira();
@@ -3835,6 +3895,59 @@ void cliqueEdicao(int botao)
 Item itens[MAX_ITENS];
 int  numItens = 0;
 int  contagem[NUM_TIPOS];
+
+static int tipoColocavel(int tipo)
+{
+    return (tipo >= GRAMA && tipo <= NEVE) || tipo == VIDRO || tipo == PLANTA ||
+           (tipo >= MADEIRA_TABUA && tipo <= PEDRA_VULCANICA);
+}
+
+static int tipoEstaNaBarra(int tipo)
+{
+    int i;
+    for (i = 0; i < NUM_ITENS; i++)
+        if (tiposItens[i] == tipo) return 1;
+    return 0;
+}
+
+static int listaForaDaBarra(int lista[NUM_TIPOS])
+{
+    int tipo, n = 0;
+    for (tipo = 1; tipo < NUM_TIPOS; tipo++)
+        if (tipoColocavel(tipo) && contagem[tipo] > 0 &&
+            !tipoEstaNaBarra(tipo))
+            lista[n++] = tipo;
+    return n;
+}
+
+static void adicionaTipoRecente(int tipo)
+{
+    int i, selecionado;
+    if (!tipoColocavel(tipo) || tipoEstaNaBarra(tipo)) return;
+    for (i = 0; i < NUM_ITENS; i++) {
+        if (tiposItens[i] == VAZIO) {
+            tiposItens[i] = tipo;
+            return;
+        }
+    }
+
+    selecionado = tiposItens[itemSelecionado];
+    for (i = 0; i < NUM_ITENS - 1; i++) tiposItens[i] = tiposItens[i + 1];
+    tiposItens[NUM_ITENS - 1] = tipo;
+    for (i = 0; i < NUM_ITENS; i++)
+        if (tiposItens[i] == selecionado) {
+            itemSelecionado = i;
+            break;
+        }
+}
+
+static void removeTipoEsgotado(int tipo)
+{
+    int i;
+    if (contagem[tipo] > 0) return;
+    for (i = 0; i < NUM_ITENS; i++)
+        if (tiposItens[i] == tipo) tiposItens[i] = VAZIO;
+}
 
 /* x e z são o centro; y, a base do cubo */
 void criaItem(int tipo, float x, float y, float z)
@@ -3884,6 +3997,7 @@ void atualizaItens(float dt)
             dx * dx + dy * dy + dz * dz < RAIO_COLETA * RAIO_COLETA) {
             s11_collect(it->x, it->y, it->z);
             contagem[it->tipo]++;
+            adicionaTipoRecente(it->tipo);
             tituloSujo = 1;
             itens[i] = itens[--numItens];   /* sai do vetor; não avança i */
         } else {
@@ -4749,6 +4863,18 @@ void teclado(unsigned char tecla, int x, int y)
         return;
     }
 
+    if (inventarioAberto) {
+        if (tecla == 27 || tolower(tecla) == 'e') {
+            inventarioAberto = 0;
+            capturaCursor();
+            ultimoTempo = glutGet(GLUT_ELAPSED_TIME);
+        } else if (tecla >= '1' && tecla <= '9') {
+            itemSelecionado = tecla - '1';
+        }
+        glutPostRedisplay();
+        return;
+    }
+
     switch (tolower(tecla)) {               /* evento: para as ações discretas */
         case 27:  abreMenu(); break;        /* ESC: menu de pausa */
         case '1': case '2': case '3': case '4': case '5':
@@ -4773,7 +4899,12 @@ void teclado(unsigned char tecla, int x, int y)
             modoLuzPontual = !modoLuzPontual;
             break;
         case 'e':
-            emissaoDemo = !emissaoDemo;
+            if (modoDemonstracao) emissaoDemo = !emissaoDemo;
+            else {
+                inventarioAberto = 1;
+                liberaCursor();
+                ultimoTempo = glutGet(GLUT_ELAPSED_TIME);
+            }
             break;
         case 'f':
             modoSombreamento = GL_FLAT;
@@ -4964,6 +5095,11 @@ void cliqueMouse(int botao, int estado, int x, int y)
         return;
     }
 
+    if (inventarioAberto) {
+        if (botao == GLUT_LEFT_BUTTON) cliqueInventario(x, y);
+        return;
+    }
+
     /* jogando: com o cursor liberado, o clique só captura de novo; com
        ele capturado, quebra, ataca ou coloca (ver cliqueEdicao) */
     if (!cursorCapturado) capturaCursor();
@@ -4998,7 +5134,7 @@ void mudaZoom(int direcao)
 void rodaMouse(int roda, int direcao, int x, int y)
 {
     (void)roda; (void)x; (void)y;
-    if (estadoJogo == ESTADO_JOGANDO)
+    if (estadoJogo == ESTADO_JOGANDO && !inventarioAberto)
         itemSelecionado = (itemSelecionado + (direcao > 0 ? 1 : NUM_ITENS - 1)) % NUM_ITENS;
     glutPostRedisplay();
 }
@@ -5025,6 +5161,11 @@ static float dtDoQuadro = 0.0f;     /* o dt da última atualizaJogo, para o áud
 static void atualizaJogo(void)
 {
     int agora = glutGet(GLUT_ELAPSED_TIME);
+    if (estadoJogo == ESTADO_JOGANDO && inventarioAberto) {
+        ultimoTempo = agora;
+        glutPostRedisplay();
+        return;
+    }
 #if DEMO_UI_PAUSE_CLOCK
     /* No modo didático, o relógio fica congelado enquanto o jogo está
        pausado. Ao retornar, dt inclui toda a duração da pausa. */
@@ -5564,14 +5705,15 @@ static void desenhaBarraItens(void)
 
     for (i = 0; i < NUM_ITENS; i++) {
         float x = x0 + 12.0f + i * (lado + espaco);
+        int tipo = tiposItens[i];
         glColor3f(i == itemSelecionado ? 1.0f : 0.35f,
                   i == itemSelecionado ? 0.85f : 0.35f,
                   i == itemSelecionado ? 0.20f : 0.35f);
         retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
-        desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
+        if (tipo != VAZIO) desenhaIconeBloco3D(tipo, x, y0 + 12.0f, lado);
         glDisable(GL_TEXTURE_2D);
-        { char quantidade[16];
-          sprintf(quantidade, "%d", contagem[tiposItens[i]]);
+        if (tipo != VAZIO) { char quantidade[16];
+          sprintf(quantidade, "%d", contagem[tipo]);
           float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
           float textoY = y0 + 15.0f;
           /* sombra preta deslocada para destacar o numero */
@@ -5580,6 +5722,99 @@ static void desenhaBarraItens(void)
           glColor3f(1.0f, 1.0f, 1.0f);
           escreve(FONTE, textoX, textoY, quantidade); }
     }
+}
+
+static void limitesInventario(float *x0, float *y0, float *largura,
+                              float *altura, float *gridX, float *gridTopo)
+{
+    *largura = fminf(640.0f, larguraJanela - 32.0f);
+    *altura = fminf(430.0f, alturaJanela - 32.0f);
+    *x0 = (larguraJanela - *largura) / 2.0f;
+    *y0 = (alturaJanela - *altura) / 2.0f;
+    *gridX = *x0 + (*largura - 4.0f * 140.0f) / 2.0f;
+    *gridTopo = *y0 + *altura - 100.0f;
+}
+
+void desenhaInventario(void)
+{
+    int disponiveis[NUM_TIPOS];
+    int n = listaForaDaBarra(disponiveis), i;
+    float x0, y0, largura, altura, gridX, gridTopo;
+    char selecionado[96];
+
+    limitesInventario(&x0, &y0, &largura, &altura, &gridX, &gridTopo);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0.015f, 0.02f, 0.035f, 0.94f);
+    retangulo(x0, y0, x0 + largura, y0 + altura);
+    glDisable(GL_BLEND);
+
+    glColor3f(1.0f, 0.78f, 0.28f);
+    desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f,
+                             y0 + altura - 36.0f, "INVENTARIO");
+    glColor3f(0.92f, 0.92f, 0.92f);
+    desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
+                             y0 + altura - 66.0f,
+                             "ITENS FORA DA BARRA - CLIQUE PARA TROCAR O ESPACO SELECIONADO");
+    snprintf(selecionado, sizeof selecionado, "Espaco %d selecionado: %s",
+             itemSelecionado + 1,
+             tiposItens[itemSelecionado] == VAZIO ? "vazio" :
+                 nomeDoTipo(tiposItens[itemSelecionado]));
+    desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
+                             y0 + altura - 88.0f, selecionado);
+
+    for (i = 0; i < n; i++) {
+        int coluna = i % 4, linha = i / 4, tipo = disponiveis[i];
+        float sx = gridX + coluna * 140.0f;
+        float sy = gridTopo - (linha + 1) * 70.0f;
+        char quantidade[16];
+
+        glDisable(GL_TEXTURE_2D);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0.16f, 0.17f, 0.20f, 0.95f);
+        retangulo(sx, sy, sx + 128.0f, sy + 62.0f);
+        glDisable(GL_BLEND);
+        desenhaIconeBloco3D(tipo, sx + 4.0f, sy + 12.0f, 44.0f);
+        glDisable(GL_TEXTURE_2D);
+        glColor3f(1.0f, 1.0f, 1.0f);
+        escreve(FONTE, sx + 50.0f, sy + 43.0f, nomeDoTipo(tipo));
+        snprintf(quantidade, sizeof quantidade, "x %d", contagem[tipo]);
+        escreve(FONTE, sx + 50.0f, sy + 22.0f, quantidade);
+    }
+
+    if (n == 0) {
+        glColor3f(0.78f, 0.80f, 0.84f);
+        desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
+                                 y0 + altura / 2.0f, "NAO HA OUTROS BLOCOS NO INVENTARIO");
+    }
+    glColor3f(0.9f, 0.9f, 0.9f);
+    desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f, y0 + 20.0f,
+                             "E ou ESC: fechar");
+}
+
+void cliqueInventario(int x, int y)
+{
+    int disponiveis[NUM_TIPOS];
+    int n = listaForaDaBarra(disponiveis);
+    float x0, y0, largura, altura, gridX, gridTopo;
+    float mouseY = alturaJanela - y;
+    int coluna, linha, indice, tipo;
+
+    limitesInventario(&x0, &y0, &largura, &altura, &gridX, &gridTopo);
+    coluna = (int)floorf((x - gridX) / 140.0f);
+    linha = (int)floorf((gridTopo - mouseY) / 70.0f);
+    if (coluna < 0 || coluna >= 4 || linha < 0) return;
+    if (x > gridX + coluna * 140.0f + 128.0f) return;
+    if (mouseY > gridTopo - linha * 70.0f - 8.0f ||
+        mouseY < gridTopo - (linha + 1) * 70.0f) return;
+    indice = linha * 4 + coluna;
+    if (indice >= n) return;
+
+    tipo = disponiveis[indice];
+    tiposItens[itemSelecionado] = tipo;
+    tituloSujo = 1;
+    glutPostRedisplay();
 }
 
 /* ------------------------------------------------------------------ */
@@ -5660,6 +5895,7 @@ static void desenhaInstrucoes(void)
         { "Botao esquerdo",         "quebrar bloco / atacar" },
         { "Botao direito",          "colocar o bloco da barra" },
         { "1 a 9 / roda",           "escolher o espaco da barra" },
+        { "E",                      "abrir ou fechar inventario" },
         { "Tab",                    "liberar ou capturar o cursor" },
         { "V ou F5",                "alternar primeira/terceira pessoa" },
         { "P",                      "alternar perspectiva/ortografica" },
@@ -5668,7 +5904,7 @@ static void desenhaInstrucoes(void)
         { "O",                      "sol ou lampada pontual" },
         { "X",                      "atlas ou texturas procedurais" },
         { "I",                      "demonstracao de iluminacao" },
-        { "  1 2 3 / F G / E",      "  luz / sombreamento / emissao" },
+        { "  1 2 3 / F G / E",      "  luz / sombra / emissao na demonstracao" },
         { "K / H",                  "4 pedacos a frente / voltar ao inicio" },
         { "ESC",                    "abrir pausa ou voltar" },
         { "Q (menu)",               "sair do jogo" }
@@ -5869,10 +6105,11 @@ void desenhaInterface(void)
     }
     
     if (estadoJogo == ESTADO_JOGANDO) {
-        desenhaMira();
+        if (!inventarioAberto) desenhaMira();
         desenhaBarraItens();
         desenhaCoracoes();
-        desenhaInformacoes();
+        if (inventarioAberto) desenhaInventario();
+        else desenhaInformacoes();
         return;
     }
 
@@ -5990,7 +6227,9 @@ void atualizaTitulo(int fps)
 
     n = snprintf(titulo, sizeof titulo,
                  "Minecraft | %d FPS | Vida %d | Bloco: %s | %s | Itens:",
-                 fps, vidaJogador, nomeDoTipo(tiposItens[itemSelecionado]),
+                 fps, vidaJogador,
+                 tiposItens[itemSelecionado] == VAZIO ? "Nenhum" :
+                     nomeDoTipo(tiposItens[itemSelecionado]),
                  ehNoite() ? "noite" : "dia");
 
     for (tipo = 0; tipo < NUM_TIPOS; tipo++)
