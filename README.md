@@ -85,10 +85,11 @@ por responsabilidades:
 - **Carregamento de texturas:** leitura PPM, atlas, filtros, recorte alfa e
   transparencia.
 - **Iluminacao:** luz ambiente, difusa, especular, luz direcional e pontual.
-- **Shaders GLSL:** efeitos especiais, agua, fogo e shader de lava planejado.
+- **Shaders GLSL:** efeitos especiais, agua, fogo e lava com ondulacao e brilho pulsante.
 - **Geracao do mundo:** ruido de valor com oitavas, chunks `16 x 16`,
   arvores, vegetacao, agua, areia e neve. Regioes vulcanicas tambem surgem
-  por uma mascara procedural deterministica, com pedra vulcanica, lava,
+  por uma mascara procedural deterministica, com pedra vulcanica de textura
+  rochosa vermelha propria, distinta do Tijolo, alem de lava,
   obsidiana e arbustos secos.
 - **Geracao dinamica:** os chunks sao criados e descartados ao redor do jogador.
 - **Colisao e camera:** caixa AABB, movimento por tempo de quadro, gravidade,
@@ -164,7 +165,7 @@ ou mobilidade.
 | [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
 | [x] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna, da Lampada portatil ou da lava proxima. |
 | [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
-| [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
+| [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente e usa pedra vermelha irregular propria, distinta do Tijolo. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
 | [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |
 | [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
 | [ ] | 2 ferramentas ou armas na mao | Nao ha modelos de ferramentas ou armas nas maos em primeira ou terceira pessoa. |
