@@ -5995,6 +5995,27 @@ static void desenhaIconeBloco3D(int tipo, float x, float y, float lado)
     float tamanho = lado * 0.429f; /* aumento de 10% sobre a escala atual */
     int transparente = tipo == VIDRO || tipo == CRISTAL || tipo == AGUA;
 
+    if (tipo == PLANTA || tipo == ARBUSTO_SECO || tipo == FLOR_VERMELHA ||
+        tipo == COGUMELO) {
+        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT |
+                     GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glPushMatrix();
+        glTranslatef(x + lado * 0.18f, y + lado * 0.10f, 0.0f);
+        glScalef(lado * 0.64f, lado * 0.72f, lado * 0.64f);
+        if (tipo == FLOR_VERMELHA || tipo == COGUMELO)
+            desenhaPlantaColorida(0, 0, 0, tipo);
+        else
+            desenhaPlantaDaCelula(0, 0, 0,
+                                  tipo == ARBUSTO_SECO ? CEL_ARBUSTO_SECO : CEL_FOLHA);
+        glPopMatrix();
+        glPopAttrib();
+        return;
+    }
+
     if (tipo == TOCHA) {
         glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_DEPTH_BUFFER_BIT);
         glDisable(GL_TEXTURE_2D);
