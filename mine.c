@@ -5657,12 +5657,18 @@ static void desenhaBarraItens(void)
        escondidos pela cena 3D ja desenhada. */
     glClear(GL_DEPTH_BUFFER_BIT);
 
-    for (i = 0; i < NUM_ITENS; i++) {
+  for (i = 0; i < NUM_ITENS; i++) {
         float x = x0 + 12.0f + i * (lado + espaco);
+
+        /* 1. Moldura de fundo do slot (dourada se selecionado, cinza caso contrario) */
+        glDisable(GL_TEXTURE_2D);
         glColor3f(i == itemSelecionado ? 1.0f : 0.35f,
                   i == itemSelecionado ? 0.85f : 0.35f,
                   i == itemSelecionado ? 0.20f : 0.35f);
-       if (tiposItens[i] == PISTOLA) {
+        retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
+
+        /* 2. Icone 3D + contador no canto inferior direito */
+        if (tiposItens[i] == PISTOLA) {
             glDisable(GL_TEXTURE_2D);
             glPushMatrix();
             glTranslatef(x + lado * 0.56f, y0 + 12.0f + lado * 0.52f, 0.0f);
@@ -5671,49 +5677,43 @@ static void desenhaBarraItens(void)
             glScalef(lado * 2.3f, lado * 2.3f, lado * 2.3f);
             desenhaModeloPistola3D();
             glPopMatrix();
+
             glDisable(GL_TEXTURE_2D);
             {
                 char balas[16];
                 int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoAteMs);
-                sprintf(balas, "%d", municaoPistola);
+                sprintf(balas, "%d/**", municaoPistola);
                 float textoX = x + lado - larguraTexto(FONTE, balas) - 3.0f;
                 float textoY = y0 + 15.0f;
+
+                /* Sombra preta deslocada para destacar o texto */
                 glColor3f(0.0f, 0.0f, 0.0f);
                 escreve(FONTE, textoX + 1.0f, textoY - 1.0f, balas);
+
+                /* Vermelho quando zerar ou estiver recarregando; branco caso contrario */
                 if (municaoPistola == 0 || recarregando)
                     glColor3f(1.0f, 0.25f, 0.20f);
                 else
                     glColor3f(1.0f, 1.0f, 1.0f);
                 escreve(FONTE, textoX, textoY, balas);
             }
-
         } else {
             desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
             glDisable(GL_TEXTURE_2D);
-            { char quantidade[16];
-              sprintf(quantidade, "%d", contagem[tiposItens[i]]);
-              float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
-              float textoY = y0 + 15.0f;
-              /* sombra preta deslocada para destacar o numero */
-              glColor3f(0.0f, 0.0f, 0.0f);
-              escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
-              glColor3f(1.0f, 1.0f, 1.0f);
-              escreve(FONTE, textoX, textoY, quantidade); }
-        } retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
-        desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
-        glDisable(GL_TEXTURE_2D);
-        { char quantidade[16];
-          sprintf(quantidade, "%d", contagem[tiposItens[i]]);
-          float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
-          float textoY = y0 + 15.0f;
-          /* sombra preta deslocada para destacar o numero */
-          glColor3f(0.0f, 0.0f, 0.0f);
-          escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
-          glColor3f(1.0f, 1.0f, 1.0f);
-          escreve(FONTE, textoX, textoY, quantidade); }
+            {
+                char quantidade[16];
+                sprintf(quantidade, "%d", contagem[tiposItens[i]]);
+                float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
+                float textoY = y0 + 15.0f;
+                /* sombra preta deslocada para destacar o numero */
+                glColor3f(0.0f, 0.0f, 0.0f);
+                escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
+                glColor3f(1.0f, 1.0f, 1.0f);
+                escreve(FONTE, textoX, textoY, quantidade);
+            }
+        }
     }
 }
-
 /* ------------------------------------------------------------------ */
 /* Corações da vida, como no Minecraft: dez corações logo acima da    */
 /* barra, à esquerda, cada um valendo 2 pontos de VIDA_JOGADOR (20).  */
