@@ -155,9 +155,13 @@
 typedef int ma_result;
 typedef struct { int sem_audio; } ma_engine;
 typedef struct { int sem_audio; } ma_sound;
+typedef struct { int sem_audio; } ma_sound_group;
 static ma_result ma_engine_init(void *o, ma_engine *m) { (void)o; (void)m; return -1; }
 static void ma_engine_uninit(ma_engine *m) { (void)m; }
 static ma_result ma_engine_play_sound(ma_engine *m, const char *f, void *x) { (void)m; (void)f; (void)x; return -1; }
+static ma_result ma_sound_group_init(ma_engine *m, unsigned a, ma_sound_group *p, ma_sound_group *g) { (void)m; (void)a; (void)p; (void)g; return -1; }
+static void ma_sound_group_uninit(ma_sound_group *g) { (void)g; }
+static void ma_sound_group_set_volume(ma_sound_group *g, float v) { (void)g; (void)v; }
 static ma_result ma_sound_init_from_file(ma_engine *m, const char *f, unsigned a, void *b, void *c, ma_sound *s) { (void)m; (void)f; (void)a; (void)b; (void)c; (void)s; return -1; }
 static void ma_sound_set_looping(ma_sound *m, int b) { (void)m; (void)b; }
 static void ma_sound_set_volume(ma_sound *m, float b) { (void)m; (void)b; }
@@ -1777,6 +1781,7 @@ void inicializaIluminacao(void)
 {
     const GLfloat ambienteGlobal[] = { 0.12f, 0.12f, 0.12f, 1.0f };
     const GLfloat especularLuz[] = { 0.85f, 0.85f, 0.85f, 1.0f };
+    const GLfloat semAmbiente[] = { 0.0f, 0.0f, 0.0f, 1.0f };
     const GLfloat atenuacao[] = { 1.0f, 0.015f, 0.002f };
 
     glEnable(GL_LIGHTING);
@@ -1796,8 +1801,63 @@ void inicializaIluminacao(void)
     glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, atenuacao[0]);
     glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, atenuacao[1]);
     glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, atenuacao[2]);
+    /* A lava usa uma segunda luz local, posicionada na fonte mais proxima. */
+    glEnable(GL_LIGHT1);
+    glLightfv(GL_LIGHT1, GL_AMBIENT, semAmbiente);
+    {
+        const GLfloat laranja[] = { 1.0f, 0.30f, 0.055f, 1.0f };
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, laranja);
+        glLightfv(GL_LIGHT1, GL_SPECULAR, laranja);
+    }
+    glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 1.0f);
+    glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.12f);
+    glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 0.035f);
     glShadeModel(modoSombreamento);
     atualizaComponentesLuz();
+}
+
+/* A luz da lava acompanha a fonte mais proxima do jogador. A emissao
+   propria do material mantem a lava brilhante mesmo sem luz ambiente. */
+static void defineLuzDaLava(void)
+{
+    float melhor = 12.0f * 12.0f;
+    GLfloat posicao[4];
+    int i, lx, y, lz, achou = 0, tipoFonte = VAZIO;
+
+    for (i = 0; i < MAX_PEDACOS; i++) {
+        Pedaco *p = &pedacos[i];
+        if (!p->ativo) continue;
+        for (lx = 0; lx < LADO_PEDACO; lx++)
+            for (y = 0; y < ALTURA_MUNDO; y++)
+                for (lz = 0; lz < LADO_PEDACO; lz++) {
+                    float dx, dy, dz, d;
+                    if (p->blocos[lx][y][lz] != LAVA &&
+                        p->blocos[lx][y][lz] != LANTERNA) continue;
+                    dx = p->px * LADO_PEDACO + lx + 0.5f - jogadorX;
+                    dy = y + 0.5f - jogadorY;
+                    dz = p->pz * LADO_PEDACO + lz + 0.5f - jogadorZ;
+                    d = dx * dx + dy * dy + dz * dz;
+                    if (d < melhor) {
+                        melhor = d;
+                        posicao[0] = p->px * LADO_PEDACO + lx + 0.5f;
+                        posicao[1] = y + 0.5f;
+                        posicao[2] = p->pz * LADO_PEDACO + lz + 0.5f;
+                        posicao[3] = 1.0f;
+                        tipoFonte = p->blocos[lx][y][lz];
+                        achou = 1;
+                    }
+                }
+    }
+    if (achou) {
+        const GLfloat laranja[] = { 1.0f, 0.30f, 0.055f, 1.0f };
+        const GLfloat dourada[] = { 1.0f, 0.72f, 0.28f, 1.0f };
+        glEnable(GL_LIGHT1);
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, tipoFonte == LANTERNA ? dourada : laranja);
+        glLightfv(GL_LIGHT1, GL_SPECULAR, tipoFonte == LANTERNA ? dourada : laranja);
+        glLightfv(GL_LIGHT1, GL_POSITION, posicao);
+    } else {
+        glDisable(GL_LIGHT1);
+    }
 }
 
 /* Chamada depois de posicionaCamera()/gluLookAt: a luz pertence ao mundo. */
@@ -1817,6 +1877,7 @@ void aplicaMaterial(int tipo)
     const GLfloat ambiente[] = { 0.28f, 0.28f, 0.28f, 1.0f };
     const GLfloat difusa[] = { 1.0f, 1.0f, 1.0f, 1.0f };
     GLfloat especular[] = { 0.12f, 0.12f, 0.12f, 1.0f };
+    GLfloat emissao[] = { 0.0f, 0.0f, 0.0f, 1.0f };
     GLfloat brilho = 12.0f;
 
     if (tipo == VIDRO) {
@@ -1837,7 +1898,12 @@ void aplicaMaterial(int tipo)
     } else if (tipo == OBSIDIANA) {
         especular[0] = especular[1] = especular[2] = 0.50f;
         brilho = 38.0f;
-    } else if (tipo == LANTERNA || tipo == LAVA) {
+    } else if (tipo == LAVA) {
+        emissao[0] = 0.85f; emissao[1] = 0.20f; emissao[2] = 0.025f;
+        especular[0] = 0.85f; especular[1] = 0.28f; especular[2] = 0.04f;
+        brilho = 36.0f;
+    } else if (tipo == LANTERNA) {
+        emissao[0] = 0.90f; emissao[1] = 0.62f; emissao[2] = 0.18f;
         especular[0] = 0.45f;
         especular[1] = 0.25f;
         especular[2] = 0.10f;
@@ -1847,6 +1913,7 @@ void aplicaMaterial(int tipo)
     glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, ambiente);
     glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, difusa);
     glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, especular);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, emissao);
     glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, brilho);
 }
 
@@ -3920,6 +3987,16 @@ static int listaForaDaBarra(int lista[NUM_TIPOS])
     return n;
 }
 
+/* Catálogo do modo criativo: todos os blocos que podem ser colocados,
+   mesmo que ainda não tenham sido recolhidos no mundo. */
+static int listaCatalogo(int lista[NUM_TIPOS])
+{
+    int tipo, n = 0;
+    for (tipo = 1; tipo < NUM_TIPOS; tipo++)
+        if (tipoColocavel(tipo)) lista[n++] = tipo;
+    return n;
+}
+
 static void adicionaTipoRecente(int tipo)
 {
     int i, selecionado;
@@ -4402,6 +4479,8 @@ typedef struct {
 static S11Particula particulas[S11_CAPACIDADE];
 static ma_engine motorAudio;
 static ma_sound somFogo, somAgua, somDia, somNoite, somMenu;
+static ma_sound_group grupoPassos;
+static int grupoPassosOK = 0;
 static int audioOK = 0, loopsOK = 0;
 static float passoAntigoX = 0, passoAntigoZ = 0, passosAcumulados = 0;
 static int primeiroPasso = 1, estavaNaAgua = 0;
@@ -4438,7 +4517,10 @@ static void tocarVar(const char *prefixo)
     ultimaVariante = v;
     if (v == 0) snprintf(caminho, sizeof caminho, "sons/%s.wav", prefixo);
     else        snprintf(caminho, sizeof caminho, "sons/%s_%d.wav", prefixo, v + 1);
-    tocar(caminho);
+    if (audioOK && strncmp(prefixo, "passo_", 6) == 0 && grupoPassosOK) {
+        ma_result r = ma_engine_play_sound(&motorAudio, caminho, &grupoPassos);
+        if (r != MA_SUCCESS) fprintf(stderr, "[Semana11] WAV indisponivel: %s\n", caminho);
+    } else tocar(caminho);
 }
 
 static const char *materialSom(int tipo)
@@ -4508,6 +4590,10 @@ int s11_init(void)
         return 0;
     }
     audioOK = 1;
+    if (ma_sound_group_init(&motorAudio, 0, NULL, &grupoPassos) == MA_SUCCESS) {
+        grupoPassosOK = 1;
+        ma_sound_group_set_volume(&grupoPassos, 0.38f);
+    }
     if (iniciaLoop(&somFogo,  "sons/fogo.wav",  1)) loopsOK |= 1;
     if (iniciaLoop(&somAgua,  "sons/agua.wav",  1)) loopsOK |= 2;
     if (iniciaLoop(&somDia,   "sons/dia.wav",   0)) loopsOK |= 4;
@@ -4527,8 +4613,9 @@ void s11_shutdown(void)
     if (loopsOK & 4) ma_sound_uninit(&somDia);
     if (loopsOK & 8) ma_sound_uninit(&somNoite);
     if (loopsOK & 16) ma_sound_uninit(&somMenu);
+    if (grupoPassosOK) ma_sound_group_uninit(&grupoPassos);
     ma_engine_uninit(&motorAudio);
-    audioOK = 0; loopsOK = 0;
+    audioOK = 0; loopsOK = 0; grupoPassosOK = 0;
 }
 
 static S11Particula *novaParticula(void)
@@ -4616,7 +4703,7 @@ void s11_land(float x, float y, float z, int t)
 
 /* ------------------------------------------------------------------ */
 /* A cada atualização: posição e direção do ouvinte (a câmera), volume */
-/* e posição dos sons contínuos, passos a cada 0,8 bloco andado,      */
+/* e posição dos sons contínuos, passos a cada 0,95 bloco andado,    */
 /* respingo ao entrar na água, fumaça e faíscas da fogueira e a       */
 /* física das partículas (gravidade nos fragmentos e respingos).      */
 /* ------------------------------------------------------------------ */
@@ -4649,10 +4736,10 @@ void s11_update(float dt, float x, float y, float z, float cx, float cy, float c
     if (primeiroPasso) { plano = 0; primeiroPasso = 0; }
     if (noChao && blocoPes != VAZIO && plano > .002f && plano < 1.7f) {
         passosAcumulados += plano;
-        while (passosAcumulados >= .8f) {
+        while (passosAcumulados >= .95f) {
             if (blocoPes == AGUA) tocarVar("respingo");
             else                  tocarMaterial("passo", blocoPes);
-            passosAcumulados -= .8f;
+            passosAcumulados -= .95f;
         }
     }
     if (!noChao) passosAcumulados = 0;
@@ -4899,12 +4986,9 @@ void teclado(unsigned char tecla, int x, int y)
             modoLuzPontual = !modoLuzPontual;
             break;
         case 'e':
-            if (modoDemonstracao) emissaoDemo = !emissaoDemo;
-            else {
-                inventarioAberto = 1;
-                liberaCursor();
-                ultimoTempo = glutGet(GLUT_ELAPSED_TIME);
-            }
+            inventarioAberto = 1;
+            liberaCursor();
+            ultimoTempo = glutGet(GLUT_ELAPSED_TIME);
             break;
         case 'f':
             modoSombreamento = GL_FLAT;
@@ -5198,6 +5282,7 @@ static void atualizaJogo(void)
 #endif
 
     if (modoDemonstracao) {
+        glDisable(GL_LIGHT1);
         anguloDemonstracao += 35.0f * dt;
         if (anguloDemonstracao >= 360.0f) anguloDemonstracao -= 360.0f;
         glutPostRedisplay();
@@ -5731,31 +5816,31 @@ static void limitesInventario(float *x0, float *y0, float *largura,
     *altura = fminf(430.0f, alturaJanela - 32.0f);
     *x0 = (larguraJanela - *largura) / 2.0f;
     *y0 = (alturaJanela - *altura) / 2.0f;
-    *gridX = *x0 + (*largura - 4.0f * 140.0f) / 2.0f;
+    *gridX = *x0 + (*largura - 7.0f * 78.0f) / 2.0f;
     *gridTopo = *y0 + *altura - 100.0f;
 }
 
 void desenhaInventario(void)
 {
     int disponiveis[NUM_TIPOS];
-    int n = listaForaDaBarra(disponiveis), i;
+    int n = listaCatalogo(disponiveis), i;
     float x0, y0, largura, altura, gridX, gridTopo;
     char selecionado[96];
 
     limitesInventario(&x0, &y0, &largura, &altura, &gridX, &gridTopo);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColor4f(0.015f, 0.02f, 0.035f, 0.94f);
+    glColor4f(0.30f, 0.30f, 0.30f, 0.97f);
     retangulo(x0, y0, x0 + largura, y0 + altura);
     glDisable(GL_BLEND);
 
     glColor3f(1.0f, 0.78f, 0.28f);
     desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f,
-                             y0 + altura - 36.0f, "INVENTARIO");
+                             y0 + altura - 36.0f, "BLOCOS - MODO CRIATIVO");
     glColor3f(0.92f, 0.92f, 0.92f);
     desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
                              y0 + altura - 66.0f,
-                             "ITENS FORA DA BARRA - CLIQUE PARA TROCAR O ESPACO SELECIONADO");
+                             "CLIQUE EM UM BLOCO PARA COLOCA-LO NO ESPACO SELECIONADO");
     snprintf(selecionado, sizeof selecionado, "Espaco %d selecionado: %s",
              itemSelecionado + 1,
              tiposItens[itemSelecionado] == VAZIO ? "vazio" :
@@ -5764,54 +5849,51 @@ void desenhaInventario(void)
                              y0 + altura - 88.0f, selecionado);
 
     for (i = 0; i < n; i++) {
-        int coluna = i % 4, linha = i / 4, tipo = disponiveis[i];
-        float sx = gridX + coluna * 140.0f;
-        float sy = gridTopo - (linha + 1) * 70.0f;
+        int coluna = i % 7, linha = i / 7, tipo = disponiveis[i];
+        float sx = gridX + coluna * 78.0f;
+        float sy = gridTopo - (linha + 1) * 62.0f;
         char quantidade[16];
 
         glDisable(GL_TEXTURE_2D);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glColor4f(0.16f, 0.17f, 0.20f, 0.95f);
-        retangulo(sx, sy, sx + 128.0f, sy + 62.0f);
+        retangulo(sx, sy, sx + 68.0f, sy + 54.0f);
         glDisable(GL_BLEND);
-        desenhaIconeBloco3D(tipo, sx + 4.0f, sy + 12.0f, 44.0f);
+        desenhaIconeBloco3D(tipo, sx + 8.0f, sy + 5.0f, 48.0f);
         glDisable(GL_TEXTURE_2D);
-        glColor3f(1.0f, 1.0f, 1.0f);
-        escreve(FONTE, sx + 50.0f, sy + 43.0f, nomeDoTipo(tipo));
-        snprintf(quantidade, sizeof quantidade, "x %d", contagem[tipo]);
-        escreve(FONTE, sx + 50.0f, sy + 22.0f, quantidade);
+        glColor3f(0.88f, 0.90f, 0.92f);
+        snprintf(quantidade, sizeof quantidade, "%s", nomeDoTipo(tipo));
+        desenhaTextoCentralizado(FONTE, sx + 34.0f, sy - 1.0f, quantidade);
     }
 
-    if (n == 0) {
-        glColor3f(0.78f, 0.80f, 0.84f);
-        desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
-                                 y0 + altura / 2.0f, "NAO HA OUTROS BLOCOS NO INVENTARIO");
-    }
     glColor3f(0.9f, 0.9f, 0.9f);
     desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f, y0 + 20.0f,
-                             "E ou ESC: fechar");
+                             "E/ESC: fechar   |   itens disponiveis: todos os blocos");
 }
 
 void cliqueInventario(int x, int y)
 {
     int disponiveis[NUM_TIPOS];
-    int n = listaForaDaBarra(disponiveis);
+    int n = listaCatalogo(disponiveis);
     float x0, y0, largura, altura, gridX, gridTopo;
     float mouseY = alturaJanela - y;
     int coluna, linha, indice, tipo;
 
     limitesInventario(&x0, &y0, &largura, &altura, &gridX, &gridTopo);
-    coluna = (int)floorf((x - gridX) / 140.0f);
-    linha = (int)floorf((gridTopo - mouseY) / 70.0f);
-    if (coluna < 0 || coluna >= 4 || linha < 0) return;
-    if (x > gridX + coluna * 140.0f + 128.0f) return;
-    if (mouseY > gridTopo - linha * 70.0f - 8.0f ||
-        mouseY < gridTopo - (linha + 1) * 70.0f) return;
-    indice = linha * 4 + coluna;
+    coluna = (int)floorf((x - gridX) / 78.0f);
+    linha = (int)floorf((gridTopo - mouseY) / 62.0f);
+    if (coluna < 0 || coluna >= 7 || linha < 0) return;
+    if (x > gridX + coluna * 78.0f + 68.0f) return;
+    if (mouseY > gridTopo - linha * 62.0f - 8.0f ||
+        mouseY < gridTopo - (linha + 1) * 62.0f) return;
+    indice = linha * 7 + coluna;
     if (indice >= n) return;
 
     tipo = disponiveis[indice];
+    /* Cada bloco do catálogo funciona como no criativo: ao selecioná-lo,
+       o jogador recebe uma pilha para construir. */
+    if (contagem[tipo] == 0) contagem[tipo] = 64;
     tiposItens[itemSelecionado] = tipo;
     tituloSujo = 1;
     glutPostRedisplay();
@@ -6297,6 +6379,7 @@ void desenha(void)
     } else {
         posicionaCamera();
         atualizaCeuELuz();                  /* luz e cores, depois do gluLookAt */
+        defineLuzDaLava();                  /* brilho local alaranjado das lagoas */
         desenhaDomo();                      /* primeiro, sem profundidade */
 
         /* opacos antes dos semitransparentes: a mistura precisa do que
