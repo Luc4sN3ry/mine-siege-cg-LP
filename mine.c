@@ -248,7 +248,8 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define ZUMBI_CALCA  21
 #define ZUMBI_DANO   22 /* o inimigo todo fica vermelho ao ser atingido */
 #define MACA         23 /* item: maçã, só aparece solta no chão          */
-#define NUM_TIPOS    24 /* tamanho dos vetores indexados pelo tipo */
+#define PISTOLA      24 /* pistola e base da mecanica de tiro*/
+#define NUM_TIPOS    25 /* tamanho dos vetores indexados pelo tipo */
 
 /* Em que passada de desenho cada tipo entra (ver desenhaOpacos):
    opacos primeiro, depois o recorte (folhas, com vazados) e por último
@@ -519,7 +520,7 @@ extern unsigned int semente;        /* semente do mundo (lida de argv em main) *
 /* Barra de itens da Semana 10. Os nove tipos são os blocos que o botão
    direito coloca; o número de cada espaço é quantos itens daquele tipo
    foram recolhidos (contagem[], da semana 9). */
-#define NUM_ITENS 9
+#define NUM_ITENS 10
 extern const int tiposItens[NUM_ITENS];
 extern int itemSelecionado;
 
@@ -2883,7 +2884,7 @@ void iniciaMundo(void)
 }
 
 const int tiposItens[NUM_ITENS] = {
-    GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO
+    GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO, PISTOLA
 };
 int itemSelecionado = 0;
 
@@ -3173,6 +3174,19 @@ static void membro(float x, float y, float angulo, float largura,
     glPopMatrix();
 }
 
+#define MUNICAO_MAX_PISTOLA 15
+#define RECARGA_PISTOLA_MS  900
+
+static int   ultimoTiroMs  = -1000;
+static float recuoPistola  = 0.0f;
+static float claraoPistola = 0.0f;
+static int   municaoPistola    = MUNICAO_MAX_PISTOLA;
+static int   recarregandoAteMs = 0;
+
+static void iniciaRecargaPistola(void);
+static void desenhaModeloPistola3D(void);
+static void atiraPistola(void);
+
 void desenhaJogador(void)
 {
     float quadril = COMPRIMENTO_MEMBRO;                 /* altura das articulações */
@@ -3197,7 +3211,11 @@ void desenhaJogador(void)
 
     /* braços: manga curta e mão, em sentido oposto à perna do mesmo lado */
     membro(-xBraco, ombro, -angulo, LARGURA_BRACO, CAMISA, PELE, 0.45f);
-    membro( xBraco, ombro,  angulo, LARGURA_BRACO, CAMISA, PELE, 0.45f);
+    {
+        int comPistola = (tiposItens[itemSelecionado] == PISTOLA);
+        float anguloDir = comPistola ? (85.0f - recuoPistola * 14.0f) : angulo;
+        membro(xBraco, ombro, anguloDir, LARGURA_BRACO, CAMISA, PELE, 0.45f);
+    }
 
     /* cabeça, de ombro até ombro + LADO_CABECA (perto de ALTURA_JOGADOR) */
     caixa(PELE, -meiaCabeca, ombro, -meiaCabeca,
@@ -3221,6 +3239,16 @@ void desenhaJogador(void)
           0.05f, 0.05f, 0.01f);
     caixa(OLHO,  0.04f, ALTURA_OLHOS - 0.03f, -meiaCabeca - 0.015f,
           0.05f, 0.05f, 0.01f);
+
+    if (tiposItens[itemSelecionado] == PISTOLA) {
+        glDisable(GL_TEXTURE_2D);
+        glPushMatrix();
+        glTranslatef(xBraco, ombro - 0.03f,
+                     -COMPRIMENTO_MEMBRO * 0.82f + recuoPistola * 0.07f);
+        glRotatef(recuoPistola * 12.0f, 1.0f, 0.0f, 0.0f);
+        desenhaModeloPistola3D();
+        glPopMatrix();
+    }
 
     glPopMatrix();
 }
@@ -3739,14 +3767,43 @@ void colocaBlocoMirado(void)
     atualizaMira();
 }
 
+#define ALCANCE_PISTOLA 38.0f
+#define DANO_PISTOLA    2
+#define COOLDOWN_PISTOLA 0.25f
+
+static void desenhaModeloPistola3D(void)
+{
+    /* Empunhadura (cabo escuro) */
+    glColor3f(0.18f, 0.14f, 0.11f);
+    caixa(PEDRA, -0.025f, -0.11f, -0.04f, 0.05f, 0.11f, 0.06f);
+    /* Corpo / ferrolho metalico */
+    glColor3f(0.22f, 0.24f, 0.28f);
+    caixa(PEDRA, -0.03f, -0.01f, -0.22f, 0.06f, 0.055f, 0.23f);
+    /* Ponta do cano */
+    glColor3f(0.10f, 0.10f, 0.12f);
+    caixa(PEDRA, -0.018f, 0.005f, -0.26f, 0.036f, 0.032f, 0.05f);
+
+    /* Clarao na boca do cano (muzzle flash) durante os primeiros 0.05s do tiro */
+    if (claraoPistola > 0.0f) {
+        glColor3f(1.0f, 0.85f, 0.20f);
+        caixa(PEDRA, -0.035f, -0.012f, -0.32f, 0.07f, 0.065f, 0.06f);
+    }
+}
+
 /* Um clique, por evento (glutMouseFunc): o esquerdo ataca o inimigo sob
    a mira, se houver (ele só é alvo se estiver mais perto que o bloco), e
    senão quebra o bloco; o direito coloca. Usa o resultado do quadro. */
 void cliqueEdicao(int botao)
 {
+    if (tiposItens[itemSelecionado] == PISTOLA) {
+        if (botao == GLUT_LEFT_BUTTON)
+            atiraPistola();
+        return;
+    }
+
     if (botao == GLUT_LEFT_BUTTON) {
-        if (inimigoMirado >= 0)  atacaInimigo(inimigoMirado);
-        else if (alvo.acertou)   quebraBloco();
+        if (inimigoMirado >= 0) atacaInimigo(inimigoMirado);
+        else if (alvo.acertou)  quebraBloco();
     } else if (botao == GLUT_RIGHT_BUTTON && alvo.acertou) {
         colocaBlocoMirado();
     }
@@ -4379,6 +4436,84 @@ static void emitir(int tipo, float x, float y, float z, int n, float r, float g,
     }
 }
 
+static void iniciaRecargaPistola(void)
+{
+    int agoraMs = glutGet(GLUT_ELAPSED_TIME);
+    if (municaoPistola >= MUNICAO_MAX_PISTOLA) return;
+    if (agoraMs < recarregandoAteMs) return; /* ja esta recarregando */
+    recarregandoAteMs = agoraMs + RECARGA_PISTOLA_MS;
+}
+
+static void atiraPistola(void)
+{
+    float ox, oy, oz, dx, dy, dz, inicio, fim;
+    Alvo alvoTiro;
+    int inimigoAcertado = -1;
+    float melhor;
+    int i;
+    int agoraMs = glutGet(GLUT_ELAPSED_TIME);
+
+/* Se esta no meio de uma recarga, nao dispara */
+    if (agoraMs < recarregandoAteMs) return;
+
+    /* Se o pente acabou, inicia recarga automatica e cancela o tiro */
+    if (municaoPistola <= 0) {
+        iniciaRecargaPistola();
+        return;
+    }
+
+    if (agoraMs - ultimoTiroMs < 120) return;
+    ultimoTiroMs  = agoraMs;
+    municaoPistola--;
+    recuoPistola  = 1.0f;
+    claraoPistola = 0.05f;
+
+    if (audioOK)
+        ma_engine_play_sound(&motorAudio, "sons/tiro_pistola.wav", NULL);
+
+    raioDaMira(&ox, &oy, &oz, &dx, &dy, &dz, &inicio, &fim);
+    fim = inicio + ALCANCE_PISTOLA;
+    percursoEmGrade(ox, oy, oz, dx, dy, dz, inicio, fim, &alvoTiro);
+
+    melhor = alvoTiro.acertou ? alvoTiro.distancia : INFINITO;
+
+    for (i = 0; i < numInimigos; i++) {
+        const Inimigo *e = &inimigos[i];
+        float minimo[3] = { e->x - LARGURA_INIMIGO / 2.0f, e->y,
+                            e->z - LARGURA_INIMIGO / 2.0f };
+        float maximo[3] = { e->x + LARGURA_INIMIGO / 2.0f, e->y + ALTURA_INIMIGO,
+                            e->z + LARGURA_INIMIGO / 2.0f };
+        float t;
+        if (raioContraCaixa(ox, oy, oz, dx, dy, dz, minimo, maximo, &t) &&
+            t >= inicio && t < melhor) {
+            melhor = t;
+            inimigoAcertado = i;
+        }
+    }
+
+    if (inimigoAcertado >= 0) {
+        Inimigo *e = &inimigos[inimigoAcertado];
+        float hx = ox + dx * melhor;
+        float hy = oy + dy * melhor;
+        float hz = oz + dz * melhor;
+
+        emitir(S11_FAISCA, hx, hy, hz, 8, 1.0f, 0.25f, 0.15f);
+        e->vida -= DANO_PISTOLA;
+        e->ferido = 0.3f; /* pisca vermelho, sem knockback */
+
+        if (e->vida <= 0) {
+            criaItem(ZUMBI_PELE, e->x, e->y, e->z);
+            removeInimigo(inimigoAcertado);
+            atualizaMira();
+        }
+    } else if (alvoTiro.acertou) {
+        float hx = ox + dx * alvoTiro.distancia - dx * 0.05f;
+        float hy = oy + dy * alvoTiro.distancia - dy * 0.05f;
+        float hz = oz + dz * alvoTiro.distancia - dz * 0.05f;
+        emitir(S11_FAISCA, hx, hy, hz, 10, 1.0f, 0.78f, 0.25f);
+    }
+}
+
 /* cor dos fragmentos e da poeira de cada material */
 static void corBloco(int t, float *r, float *g, float *b)
 {
@@ -4683,14 +4818,18 @@ void teclado(unsigned char tecla, int x, int y)
     switch (tolower(tecla)) {               /* evento: para as ações discretas */
         case 27:  abreMenu(); break;        /* ESC: menu de pausa */
         case '1': case '2': case '3': case '4': case '5':
-        case '6': case '7': case '8': case '9':
-            if (modoDemonstracao && tecla <= '3') {  /* na demonstração: luz */
+        case '6': case '7': case '8': case '9': case '0':
+            if (modoDemonstracao && tecla >= '1' && tecla <= '3') { /* na demonstração: luz */
                 modoComponentesLuz = tecla - '0';
                 atualizaComponentesLuz();
                 break;
             }
-            itemSelecionado = tecla - '1';  /* espaço da barra = bloco colocado */
+            itemSelecionado = (tecla == '0') ? 9 : (tecla - '1');
             tituloSujo = 1;
+            break;
+        case 'r':
+            if (tiposItens[itemSelecionado] == PISTOLA)
+                iniciaRecargaPistola();
             break;
         case 9:   alternaCaptura(); break;  /* 9 é o código da tecla Tab */
         case 'p':
@@ -5075,6 +5214,31 @@ void atualiza(void)
 
     dtDoQuadro = 0.0f;
     atualizaJogo();
+
+    {
+        float dtVisual = (dtDoQuadro > 0.0001f) ? dtDoQuadro : 0.016f;
+        if (recarregandoAteMs > 0 && glutGet(GLUT_ELAPSED_TIME) >= recarregandoAteMs) {
+        municaoPistola    = MUNICAO_MAX_PISTOLA;
+        recarregandoAteMs = 0;
+        }
+        if (recuoPistola > 0.0f) {
+            recuoPistola -= dtVisual * 7.5f;
+            if (recuoPistola < 0.0f) recuoPistola = 0.0f;
+        }
+        if (claraoPistola > 0.0f) {
+            claraoPistola -= dtVisual;
+            if (claraoPistola < 0.0f) claraoPistola = 0.0f;
+        }
+    }
+
+    if (recuoPistola > 0.0f) {
+        recuoPistola -= dtDoQuadro * 6.5f;
+        if (recuoPistola < 0.0f) recuoPistola = 0.0f;
+    }
+    if (claraoPistola > 0.0f) {
+        claraoPistola -= dtDoQuadro;
+        if (claraoPistola < 0.0f) claraoPistola = 0.0f;
+    }
     if (estadoJogo != ESTADO_JOGANDO || modoDemonstracao) {
         s11_audio_pause();
         return;
@@ -5498,7 +5662,44 @@ static void desenhaBarraItens(void)
         glColor3f(i == itemSelecionado ? 1.0f : 0.35f,
                   i == itemSelecionado ? 0.85f : 0.35f,
                   i == itemSelecionado ? 0.20f : 0.35f);
-        retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
+       if (tiposItens[i] == PISTOLA) {
+            glDisable(GL_TEXTURE_2D);
+            glPushMatrix();
+            glTranslatef(x + lado * 0.56f, y0 + 12.0f + lado * 0.52f, 0.0f);
+            glRotatef(22.0f, 1.0f, 0.0f, 0.0f);
+            glRotatef(-48.0f, 0.0f, 1.0f, 0.0f);
+            glScalef(lado * 2.3f, lado * 2.3f, lado * 2.3f);
+            desenhaModeloPistola3D();
+            glPopMatrix();
+            glDisable(GL_TEXTURE_2D);
+            {
+                char balas[16];
+                int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoAteMs);
+                sprintf(balas, "%d", municaoPistola);
+                float textoX = x + lado - larguraTexto(FONTE, balas) - 3.0f;
+                float textoY = y0 + 15.0f;
+                glColor3f(0.0f, 0.0f, 0.0f);
+                escreve(FONTE, textoX + 1.0f, textoY - 1.0f, balas);
+                if (municaoPistola == 0 || recarregando)
+                    glColor3f(1.0f, 0.25f, 0.20f);
+                else
+                    glColor3f(1.0f, 1.0f, 1.0f);
+                escreve(FONTE, textoX, textoY, balas);
+            }
+
+        } else {
+            desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
+            glDisable(GL_TEXTURE_2D);
+            { char quantidade[16];
+              sprintf(quantidade, "%d", contagem[tiposItens[i]]);
+              float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
+              float textoY = y0 + 15.0f;
+              /* sombra preta deslocada para destacar o numero */
+              glColor3f(0.0f, 0.0f, 0.0f);
+              escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
+              glColor3f(1.0f, 1.0f, 1.0f);
+              escreve(FONTE, textoX, textoY, quantidade); }
+        } retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
         desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
         glDisable(GL_TEXTURE_2D);
         { char quantidade[16];
@@ -5894,6 +6095,7 @@ const char *nomeDoTipo(int tipo)
         case ZUMBI_PELE: return "Carne";
         case PLANTA: return "Muda";
         case MACA:   return "Maca";
+        case PISTOLA: return "Pistola";
         default:     return "?";
     }
 }
@@ -5986,8 +6188,23 @@ void desenha(void)
         desenhaItens();
         for (int i = 0; i < numInimigos; i++)
             desenhaInimigo(&inimigos[i]);
-        if (modoCamera == TERCEIRA_PESSOA)
+        if (modoCamera == TERCEIRA_PESSOA) {
             desenhaJogador();
+        } else if (tiposItens[itemSelecionado] == PISTOLA) {
+            int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoAteMs);
+            float anguloRecarga = recarregando ? -32.0f : 0.0f;
+            float descidaRecarga = recarregando ? -0.07f : 0.0f;
+
+            glDisable(GL_TEXTURE_2D);
+            glPushMatrix();
+            glLoadIdentity();
+            glTranslatef(0.24f, -0.22f + recuoPistola * 0.03f + descidaRecarga,
+                         -0.45f + recuoPistola * 0.08f);
+            glRotatef(recuoPistola * 15.0f + anguloRecarga, 1.0f, 0.0f, 0.0f);
+            glRotatef(6.0f, 0.0f, 1.0f, 0.0f);
+            desenhaModeloPistola3D();
+            glPopMatrix();
+        }
         s11_draw_opacas();                  /* fragmentos, antes da transparência */
         desenhaAgua();                      /* superfície da água (listas) */
         desenhaTransparentes();             /* vidro, partículas e fogueira */
