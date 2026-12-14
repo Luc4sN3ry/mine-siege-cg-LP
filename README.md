@@ -74,6 +74,8 @@ ocupam os espacos livres da barra rapida; quando ela enche, os tipos mais
 antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
 `1` a `9` e clique em um bloco para coloca-lo na barra.
 
+Para usar a Lampada portatil ou a Tocha, abra o catalogo com `E`, selecione o item, feche com `E` e coloque-o com o botao direito. Ambos iluminam o entorno quando colocados.
+
 ## Arquitetura do projeto
 
 O projeto principal esta concentrado em `mine.c`, organizado em modulos internos
@@ -129,7 +131,7 @@ por responsabilidades:
 - Novos jogos e arquivos `.sav` com nome personalizado ou nome automatico no
   formato `YYYY-MM-DD_HH-MM-SS.sav`.
 - Vila inicial com casas simples, cercas e itens basicos de loot.
-- Radio tutorial para movimentacao, coleta, bancada e combate.
+- Radio tutorial para movimentacao, coleta e combate.
 
 ### Modo sobrevivencia
 
@@ -155,20 +157,11 @@ ou mobilidade.
 
 **Utilitarios:** Lamparina, Relogio e Mapa/minimapa.
 
-### Bancadas e criacao
-
-1. **Criacao do jogador:** Mesa de Criacao, Flechas, Espada Medieval e
-   Bloco de Madeira.
-2. **Mesa de Criacao:** adiciona blocos defensivos, escudos, armaduras e Mesa
-   de Reparo.
-3. **Mesa de Reparo:** seleciona armas ou escudos danificados, mostra os
-   materiais necessarios e confirma o reparo.
-
 ## 10 requisitos obrigatorios
 
 | Status | Requisito | O que existe / o que falta |
 |---|---|---|
-| [x] | 6 novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana, Cristal transparente, Mesa de Criacao e Mesa de Reparo têm celulas mapeadas no atlas. |
+| [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
 | [x] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna, da Lampada portatil ou da lava proxima. |
 | [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
 | [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |

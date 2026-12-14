@@ -257,8 +257,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define TIJOLO           25
 #define OBSIDIANA        26
 #define CRISTAL          27
-#define MESA_CRIACAO     28
-#define MESA_REPARO      29
+/* IDs 28 e 29 ficaram reservados após a remoção das mesas de bancada. */
 #define LANTERNA         30
 #define ARBUSTO_SECO     31
 #define LAVA             32
@@ -267,8 +266,9 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define FLOR_VERMELHA    35
 #define COGUMELO         36
 #define LAMPADA_PORTATIL 37
-#define NUM_TIPOS        38 /* tamanho dos vetores indexados pelo tipo */
-#define NATAL_DOURADO    38 /* cor decorativa do cinto do personagem */
+#define TOCHA            38
+#define NUM_TIPOS        39 /* tamanho dos vetores indexados pelo tipo */
+#define NATAL_DOURADO    39 /* cor decorativa do cinto do personagem */
 
 /* Em que passada de desenho cada tipo entra (ver desenhaOpacos):
    opacos primeiro, depois o recorte (folhas, com vazados) e por último
@@ -358,8 +358,6 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define CEL_TIJOLO          13
 #define CEL_OBSIDIAN        14
 #define CEL_CRISTAL         15
-#define CEL_MESA_CRIACAO    16
-#define CEL_MESA_REPARO     17
 #define CEL_LANTERNA        18
 #define CEL_ARBUSTO_SECO    19
 #define CEL_LAVA            20
@@ -1088,16 +1086,13 @@ int celulaDaFace(int tipo, int face)
         case TIJOLO: return CEL_TIJOLO;
         case OBSIDIANA: return CEL_OBSIDIAN;
         case CRISTAL: return CEL_CRISTAL;
-        case MESA_CRIACAO: return CEL_MESA_CRIACAO;
-        case MESA_REPARO: return CEL_MESA_REPARO;
         case LANTERNA: return CEL_LANTERNA;
         case LAMPADA_PORTATIL: return CEL_LANTERNA;
+        case TOCHA: return SEM_TEXTURA;
         case ARBUSTO_SECO: return CEL_ARBUSTO_SECO;
         case LAVA: return CEL_LAVA;
         case TNT: return CEL_TNT;
-        /* O piso vulcanico usa o tijolo vermelho do atlas no lugar da
-           antiga pedra escura rachada (a obsidiana continua separada). */
-        case PEDRA_VULCANICA: return CEL_TIJOLO;
+        case PEDRA_VULCANICA: return CEL_PEDRA_VULCANICA;
         default:    return SEM_TEXTURA;
     }
 }
@@ -1135,7 +1130,7 @@ void coordenadasDaCelula(int celula, float *s0, float *t0,
 int passadaDoBloco(int tipo)
 {
     if (tipo == FOLHA || tipo == PLANTA || tipo == ARBUSTO_SECO ||
-        tipo == FLOR_VERMELHA || tipo == COGUMELO)
+        tipo == FLOR_VERMELHA || tipo == COGUMELO || tipo == TOCHA)
         return PASSADA_RECORTE;
 
     if (tipo == VIDRO || tipo == AGUA || tipo == CRISTAL)
@@ -1423,6 +1418,34 @@ static void desenhaPlantaColorida(int x, int y, int z, int tipo)
     glPopAttrib();
 }
 
+static void desenhaTocha(float x, float y, float z)
+{
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glPushMatrix();
+    glTranslatef(x + 0.5f, y + 0.30f, z + 0.5f);
+    glColor3f(0.30f, 0.14f, 0.055f);
+    glPushMatrix();
+    glScalef(0.09f, 0.56f, 0.09f);
+    glutSolidCube(1.0);
+    glPopMatrix();
+    glTranslatef(0.0f, 0.31f, 0.0f);
+    glColor3f(1.0f, 0.24f, 0.015f);
+    glPushMatrix();
+    glScalef(0.19f, 0.22f, 0.19f);
+    glutSolidCube(1.0);
+    glPopMatrix();
+    glTranslatef(0.0f, 0.035f, 0.0f);
+    glColor3f(1.0f, 0.78f, 0.12f);
+    glPushMatrix();
+    glScalef(0.10f, 0.13f, 0.10f);
+    glutSolidCube(1.0);
+    glPopMatrix();
+    glPopMatrix();
+    glPopAttrib();
+}
+
 
 /* ------------------------------------------------------------------ */
 /* A cena inteira, em três passadas. Percorre a matriz de cada pedaço */
@@ -1480,6 +1503,8 @@ static void desenhaBlocosDoPedaco(Pedaco *p, int passada)
                     desenhaArbustoSeco(x0 + lx, y, z0 + lz);
                 else if (tipo == FLOR_VERMELHA || tipo == COGUMELO)
                     desenhaPlantaColorida(x0 + lx, y, z0 + lz, tipo);
+                else if (tipo == TOCHA)
+                    desenhaTocha((float)(x0 + lx), (float)y, (float)(z0 + lz));
                 else
                     blocoEm(tipo, x0 + lx, y, z0 + lz);
             }
@@ -1546,6 +1571,10 @@ static void desenhaAgrupadoDoPedaco(Pedaco *p, int passada)
                     }
                     if (tipo == FLOR_VERMELHA || tipo == COGUMELO) {
                         desenhaPlantaColorida(x, y, z, tipo);
+                        continue;
+                    }
+                    if (tipo == TOCHA) {
+                        desenhaTocha((float)x, (float)y, (float)z);
                         continue;
                     }
                     if (tipo == ARBUSTO_SECO) {
@@ -1901,7 +1930,8 @@ static void defineLuzDaLava(void)
                     float dx, dy, dz, d;
                     if (p->blocos[lx][y][lz] != LAVA &&
                         p->blocos[lx][y][lz] != LANTERNA &&
-                        p->blocos[lx][y][lz] != LAMPADA_PORTATIL) continue;
+                        p->blocos[lx][y][lz] != LAMPADA_PORTATIL &&
+                        p->blocos[lx][y][lz] != TOCHA) continue;
                     dx = p->px * LADO_PEDACO + lx + 0.5f - jogadorX;
                     dy = y + 0.5f - jogadorY;
                     dz = p->pz * LADO_PEDACO + lz + 0.5f - jogadorZ;
@@ -2359,6 +2389,7 @@ void corDaFace(int tipo, float brilho, float tom)
         case PLANTA:       r = 0.28f; g = 0.78f; b = 0.22f; break;
         case FLOR_VERMELHA: r = 0.85f; g = 0.08f; b = 0.10f; break;
         case COGUMELO:      r = 0.62f; g = 0.20f; b = 0.14f; break;
+        case TOCHA:         r = 1.00f; g = 0.45f; b = 0.04f; break;
         case NATAL_DOURADO: r = 0.98f; g = 0.58f; b = 0.06f; break;
         default:     r = 1.00f; g = 0.00f; b = 1.00f; break;   /* rosa = tipo desconhecido */
     }
@@ -2460,10 +2491,7 @@ static void facesDoBloco(int tipo, float tom, int faces,
                 s[0]=s0; s[1]=s0+ladoS; s[2]=s0+ladoS; s[3]=s0;
                 t[0]=t0+ladoT; t[1]=t0+ladoT; t[2]=t0; t[3]=t0;
             }
-            if (tipo == PEDRA_VULCANICA)
-                glColor3f(0.62f, 0.48f, 0.50f); /* tijolo escuro, tom vinho */
-            else
-                glColor3f(1.0f, 1.0f, 1.0f);
+            glColor3f(1.0f, 1.0f, 1.0f);
             for (v = 0; v < 4; v++) {
                 glTexCoord2f(s[v], t[v]);
                 glVertex3f(ox + verticesDaFace[f][v][0], oy + verticesDaFace[f][v][1],
@@ -2924,7 +2952,8 @@ int topoDaColuna(int x, int z)
     for (y = ALTURA_MUNDO - 1; y >= 0; y--) {
         int tipo = blocoNoMundo(x, y, z);
         if (tipo != VAZIO && tipo != NUVEM && tipo != PLANTA &&
-            tipo != ARBUSTO_SECO && tipo != FLOR_VERMELHA && tipo != COGUMELO) return y;
+            tipo != ARBUSTO_SECO && tipo != FLOR_VERMELHA &&
+            tipo != COGUMELO && tipo != TOCHA) return y;
     }
     return -1;
 }
@@ -3290,7 +3319,8 @@ int blocoSolido(int x, int y, int z)
 
     tipo = blocoNoMundo(x, y, z);
     return tipo != VAZIO && tipo != AGUA && tipo != PLANTA &&
-           tipo != ARBUSTO_SECO && tipo != FLOR_VERMELHA && tipo != COGUMELO;
+           tipo != ARBUSTO_SECO && tipo != FLOR_VERMELHA &&
+           tipo != COGUMELO && tipo != TOCHA;
 }
 
 /* ------------------------------------------------------------------ */
@@ -4162,8 +4192,9 @@ static int tipoColocavel(int tipo)
 {
     return (tipo >= GRAMA && tipo <= NEVE) || tipo == VIDRO ||
            tipo == PLANTA || tipo == FLOR_VERMELHA || tipo == COGUMELO ||
-           (tipo >= MADEIRA_TABUA && tipo <= PEDRA_VULCANICA) ||
-           tipo == LAMPADA_PORTATIL;
+           (tipo >= MADEIRA_TABUA && tipo <= CRISTAL) ||
+           (tipo >= LANTERNA && tipo <= PEDRA_VULCANICA) ||
+           tipo == LAMPADA_PORTATIL || tipo == TOCHA;
 }
 
 static int tipoEstaNaBarra(int tipo)
@@ -5093,12 +5124,12 @@ static int materialDeApoio(void)
     float meia = LARGURA_JOGADOR * .5f;
 
     if (t != VAZIO && t != AGUA && t != PLANTA && t != ARBUSTO_SECO &&
-        t != FLOR_VERMELHA && t != COGUMELO) return t;
+        t != FLOR_VERMELHA && t != COGUMELO && t != TOCHA) return t;
     for (a = (int)floorf(jogadorX - meia); a <= (int)floorf(jogadorX + meia - .001f); a++)
         for (b = (int)floorf(jogadorZ - meia); b <= (int)floorf(jogadorZ + meia - .001f); b++) {
             t = blocoNoMundo(a, y, b);
             if (t != VAZIO && t != AGUA && t != PLANTA && t != ARBUSTO_SECO &&
-                t != FLOR_VERMELHA && t != COGUMELO) return t;
+                t != FLOR_VERMELHA && t != COGUMELO && t != TOCHA) return t;
         }
     return VAZIO;
 }
@@ -5964,6 +5995,33 @@ static void desenhaIconeBloco3D(int tipo, float x, float y, float lado)
     float tamanho = lado * 0.429f; /* aumento de 10% sobre a escala atual */
     int transparente = tipo == VIDRO || tipo == CRISTAL || tipo == AGUA;
 
+    if (tipo == TOCHA) {
+        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT | GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_TEXTURE_2D);
+        glDisable(GL_LIGHTING);
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glPushMatrix();
+        glTranslatef(x + lado / 2.0f, y + lado / 2.0f, 0.0f);
+        glRotatef(-28.0f, 0.0f, 0.0f, 1.0f);
+        glColor3f(0.30f, 0.14f, 0.055f);
+        glPushMatrix(); glTranslatef(0.0f, -lado * 0.06f, 0.0f);
+        glScalef(lado * 0.12f, lado * 0.58f, lado * 0.12f);
+        glutSolidCube(1.0); glPopMatrix();
+        glTranslatef(0.0f, lado * 0.27f, 0.0f);
+        glColor3f(1.0f, 0.22f, 0.01f);
+        glPushMatrix(); glScalef(lado * 0.27f, lado * 0.28f, lado * 0.20f);
+        glutSolidCube(1.0); glPopMatrix();
+        glTranslatef(0.0f, lado * 0.04f, 0.0f);
+        glColor3f(1.0f, 0.78f, 0.12f);
+        glPushMatrix(); glScalef(lado * 0.14f, lado * 0.15f, lado * 0.13f);
+        glutSolidCube(1.0); glPopMatrix();
+        glPopMatrix();
+        glPopAttrib();
+        return;
+    }
+
     glPushMatrix();
     glTranslatef(x + lado / 2.0f, y + lado / 2.0f, 0.0f);
     glRotatef(28.0f, 1.0f, 0.0f, 0.0f);
@@ -6570,10 +6628,9 @@ const char *nomeDoTipo(int tipo)
         case TIJOLO: return "Tijolo";
         case OBSIDIANA: return "Obsidiana";
         case CRISTAL: return "Cristal";
-        case MESA_CRIACAO: return "Mesa de criacao";
-        case MESA_REPARO: return "Mesa de reparo";
         case LANTERNA: return "Lanterna";
         case LAMPADA_PORTATIL: return "Lampada portatil";
+        case TOCHA: return "Tocha";
         case ARBUSTO_SECO: return "Arbusto seco";
         case LAVA: return "Lava";
         case TNT: return "TNT";

@@ -14,15 +14,15 @@ Esta página documenta os tipos de bloco incluídos no commit `6d9ea51` (`feat: 
 | `ARBUSTO_SECO` | Arbusto seco | 19 | Planta em dois planos cruzados, com recorte transparente. |
 | `LAVA` | Lava | 20 | Bloco opaco com textura própria e material destacado. |
 | `TNT` | TNT | 21 | Bloco opaco com textura própria. |
-| `PEDRA_VULCANICA` | Pedra vulcanica | 13 | Chao vulcanico com a textura de tijolos vermelhos, escurecida para tom vinho. |
+| `PEDRA_VULCANICA` | Pedra vulcanica | 22 | Chao vulcanico com textura propria de rocha vermelha irregular, inspirada no Nether. |
 
 ## Atlas
 
-O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com células de 16 × 16 pixels. O índice é contado a partir de zero, da esquerda para a direita e de cima para baixo. A pedra vulcânica reutiliza a célula 13 (Tijolo), escurecida no desenho, nas seis faces.
+O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com células de 16 × 16 pixels. O índice é contado a partir de zero, da esquerda para a direita e de cima para baixo. Tijolo usa a célula 13 e a pedra vulcânica tem sua própria textura irregular na célula 22.
 
 ## Uso atual
 
-O chão vulcânico usa a célula de tijolo vermelho escurecida. A superfície da lava é animada por shader, enquanto a lanterna e a lâmpada portátil compartilham a textura da célula 18.
+O chão vulcânico usa a textura rochosa vermelha da célula 22, distinta do Tijolo. A superfície da lava é animada por shader, enquanto a lanterna e a lâmpada portátil compartilham a textura da célula 18.
 
 Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lanterna, a lâmpada portátil e a lava emitem luz local.
 
