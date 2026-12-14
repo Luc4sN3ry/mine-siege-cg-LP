@@ -166,21 +166,18 @@ ou mobilidade.
 
 ## 10 requisitos obrigatorios
 
-| Requisito | Especificacao |
-|---|---|
-| 6 novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana, Cristal transparente, Mesa de Criacao e Mesa de Reparo |
-| Luz pontual | Lanterna e Lampada portatil ativando `GL_LIGHT1` |
-| 2 novos inimigos | Vampetas voadores e Esqueletos Atiradores, alem dos zumbis |
-| 1 novo bioma | Bioma arido/vulcanico, procedural e desbloqueado pelas ondas |
-| 3 novas plantas | Flor Vermelha, Cogumelo e Arbusto Seco em planos cruzados |
-| Vida e dano de queda | Barra visual de HP, coracoes e estado de morte/renascimento |
-| 2 ferramentas ou armas na mao | Modelos 3D em primeira e terceira pessoa |
-| Condicao de vitoria | Sobreviver a 5 Ondas de Horda |
-| Novo efeito GLSL | Lava com ondulacao no Vertex Shader e brilho pulsante no Fragment Shader |
-| Particulas e sons | Brasas, faiscas e sons de armas, granada, lanca, Vampetas, sirene e rock |
-
-O bioma vulcanico ja e gerado conforme a semente e a exploracao do mundo. O
-desbloqueio vinculado as ondas depende do sistema de ondas, ainda planejado.
+| Status | Requisito | O que existe / o que falta |
+|---|---|---|
+| [x] | 6 novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana, Cristal transparente, Mesa de Criacao e Mesa de Reparo têm celulas mapeadas no atlas. |
+| [~] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna colocada e da lava proxima. A Lampada portatil ainda nao existe como item separado. |
+| [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
+| [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
+| [~] | 3 novas plantas | Arbusto Seco existe em planos cruzados e ha uma planta/flor generica. Flor Vermelha e Cogumelo ainda nao existem como tipos separados. |
+| [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
+| [ ] | 2 ferramentas ou armas na mao | Nao ha modelos de ferramentas ou armas nas maos em primeira ou terceira pessoa. |
+| [ ] | Condicao de vitoria | Nao ha sistema de cinco ondas nem condicao de vitoria. |
+| [ ] | Novo efeito GLSL | Ha shaders de agua e fogo; a lava ainda nao tem shader com ondulacao e brilho pulsante. |
+| [~] | Particulas e sons | Ha faiscas/brasas, poeira, fragmentos e sons de passos, blocos, pulo, dano, coleta e ambiente. Sons de armas, granada, lanca, Vampetas, sirene e rock ainda faltam. |
 
 ## Divisao sugerida
 
