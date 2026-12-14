@@ -169,14 +169,14 @@ ou mobilidade.
 | Status | Requisito | O que existe / o que falta |
 |---|---|---|
 | [x] | 6 novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana, Cristal transparente, Mesa de Criacao e Mesa de Reparo têm celulas mapeadas no atlas. |
-| [~] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna colocada e da lava proxima. A Lampada portatil ainda nao existe como item separado. |
+| [x] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna, da Lampada portatil ou da lava proxima. |
 | [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
 | [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
-| [~] | 3 novas plantas | Arbusto Seco existe em planos cruzados e ha uma planta/flor generica. Flor Vermelha e Cogumelo ainda nao existem como tipos separados. |
+| [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |
 | [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
 | [ ] | 2 ferramentas ou armas na mao | Nao ha modelos de ferramentas ou armas nas maos em primeira ou terceira pessoa. |
 | [ ] | Condicao de vitoria | Nao ha sistema de cinco ondas nem condicao de vitoria. |
-| [ ] | Novo efeito GLSL | Ha shaders de agua e fogo; a lava ainda nao tem shader com ondulacao e brilho pulsante. |
+| [x] | Novo efeito GLSL | A superficie da lava tem ondulacao no vertex shader e brilho pulsante no fragment shader. |
 | [~] | Particulas e sons | Ha faiscas/brasas, poeira, fragmentos e sons de passos, blocos, pulo, dano, coleta e ambiente. Sons de armas, granada, lanca, Vampetas, sirene e rock ainda faltam. |
 
 ## Divisao sugerida

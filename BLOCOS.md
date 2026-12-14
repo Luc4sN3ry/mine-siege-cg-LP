@@ -14,17 +14,17 @@ Esta página documenta os tipos de bloco incluídos no commit `6d9ea51` (`feat: 
 | `ARBUSTO_SECO` | Arbusto seco | 19 | Planta em dois planos cruzados, com recorte transparente. |
 | `LAVA` | Lava | 20 | Bloco opaco com textura própria e material destacado. |
 | `TNT` | TNT | 21 | Bloco opaco com textura própria. |
-| `PEDRA_VULCANICA` | Pedra vulcanica | 22 | Bloco opaco com textura própria. |
+| `PEDRA_VULCANICA` | Pedra vulcanica | 13 | Chao vulcanico com a textura de tijolos vermelhos, escurecida para tom vinho. |
 
 ## Atlas
 
-O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com células de 16 × 16 pixels. As células dos novos blocos ocupam os índices 12 a 22. O índice é contado a partir de zero, da esquerda para a direita e de cima para baixo. Cada bloco usa a mesma célula nas seis faces.
+O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com células de 16 × 16 pixels. O índice é contado a partir de zero, da esquerda para a direita e de cima para baixo. A pedra vulcânica reutiliza a célula 13 (Tijolo), escurecida no desenho, nas seis faces.
 
 ## Uso atual
 
-Arbusto seco e Lava têm tipo e textura próprios, mas não estão na barra de itens.
+O chão vulcânico usa a célula de tijolo vermelho escurecida. A superfície da lava é animada por shader, enquanto a lanterna e a lâmpada portátil compartilham a textura da célula 18.
 
-No código atual, esses tipos compartilham o comportamento geral de colocação, seleção e colisão dos blocos. As exceções visuais são o Cristal, que é semitransparente, e o Arbusto seco, que é desenhado como planta cruzada. A Lava ainda é desenhada como bloco opaco: dano, animação, emissão de luz, explosão da TNT e funções de bancada não são implementados por esta adição de tipos e texturas.
+Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lanterna, a lâmpada portátil e a lava emitem luz local.
 
 ## Referências no código
 
