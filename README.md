@@ -59,7 +59,7 @@ sons em `sons/`.
 | `E` | Abrir ou fechar o inventario |
 | `+` / `-` | Aproximar / afastar o campo de visao |
 | `Tab` | Liberar / capturar o cursor |
-| `F5` ou `V` | Alternar primeira / terceira pessoa |
+| `F5` ou `V` | Ciclar primeira pessoa / terceira traseira / terceira frontal (Steve de frente) |
 | `P` | Alternar perspectiva / ortografica |
 | `N` / `T` | Avancar para noite / dia |
 | `O` | Alternar luz direcional / lampada pontual |
@@ -74,7 +74,11 @@ ocupam os espacos livres da barra rapida; quando ela enche, os tipos mais
 antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
 `1` a `9` e clique em um bloco para coloca-lo na barra.
 
-Para usar a Lampada portatil ou a Tocha, abra o catalogo com `E`, selecione o item, feche com `E` e coloque-o com o botao direito. Ambos iluminam o entorno quando colocados.
+Para usar a Lampada portatil, abra o inventario com `E`, selecione-a para a
+barra rapida e mantenha-a selecionada: o modelo aparece na mao e ilumina o
+entorno enquanto estiver carregada, em primeira e terceira pessoa. Ela nao
+pode ser colocada. A Lanterna e a Tocha sao colocadas no mundo com o botao
+direito e continuam iluminando no local.
 
 ## Arquitetura do projeto
 
@@ -93,7 +97,7 @@ por responsabilidades:
   obsidiana e arbustos secos.
 - **Geracao dinamica:** os chunks sao criados e descartados ao redor do jogador.
 - **Colisao e camera:** caixa AABB, movimento por tempo de quadro, gravidade,
-  pulo e visual em primeira ou terceira pessoa.
+  pulo e visual em primeira pessoa ou terceira pessoa traseira/frontal.
 - **Selecao e construcao:** percurso da mira, contorno, quebra e colocacao
   limitada a areas construiveis, com barra rapida de itens recentes e
   inventario para os blocos restantes.
@@ -163,12 +167,12 @@ ou mobilidade.
 | Status | Requisito | O que existe / o que falta |
 |---|---|---|
 | [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
-| [x] | Luz pontual | `GL_LIGHT1` ilumina a partir da lanterna, da Lampada portatil ou da lava proxima. |
+| [x] | Luz pontual | `GL_LIGHT1` acompanha a lanterna, a tocha ou a lava no mundo; `GL_LIGHT2` ilumina a partir da Lampada portatil selecionada na mao. |
 | [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
 | [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente e usa pedra vermelha irregular propria, distinta do Tijolo. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
 | [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |
 | [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
-| [ ] | 2 ferramentas ou armas na mao | Nao ha modelos de ferramentas ou armas nas maos em primeira ou terceira pessoa. |
+| [~] | 2 ferramentas ou armas na mao | A Lampada portatil tem modelo na mao em primeira e terceira pessoa; ferramentas e armas ainda nao aparecem nas maos. |
 | [ ] | Condicao de vitoria | Nao ha sistema de cinco ondas nem condicao de vitoria. |
 | [x] | Novo efeito GLSL | A superficie da lava tem ondulacao no vertex shader e brilho pulsante no fragment shader. |
 | [~] | Particulas e sons | Ha faiscas/brasas, poeira, fragmentos e sons de passos, blocos, pulo, dano, coleta e ambiente. Sons de armas, granada, lanca, Vampetas, sirene e rock ainda faltam. |

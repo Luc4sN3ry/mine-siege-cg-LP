@@ -76,7 +76,7 @@
  *   E            abrir/fechar o inventário
  *   + -          aproximar / afastar (campo de visão)
  *   Tab          liberar / capturar o cursor; clique também captura
- *   F5 ou V      alternar terceira (início) / primeira pessoa
+ *   F5 ou V      alternar primeira / terceira traseira / terceira frontal
  *   P            alternar perspectiva / ortográfica
  *   N / T        pular para a noite ou o dia / ciclo de dia e noite rápido
  *   O            alternar sol (direcional) / lâmpada (pontual)
@@ -406,6 +406,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 
 #define PRIMEIRA_PESSOA 0
 #define TERCEIRA_PESSOA 1
+#define TERCEIRA_PESSOA_FRONTAL 2
 
 #define DISTANCIA_CAMERA 4.0f   /* recuo da câmera em terceira pessoa */
 #define ELEVACAO_CAMERA  1.5f   /* altura da câmera acima da cabeça */
@@ -672,7 +673,7 @@ void moveJogador(float dx, float dy, float dz);
  * e terceira pessoa e desenho do personagem.
  */
 extern float yaw, pitch;            /* orientação do olhar, em graus */
-extern int   modoCamera;            /* PRIMEIRA_PESSOA ou TERCEIRA_PESSOA */
+extern int   modoCamera;            /* modos de câmera definidos acima */
 
 extern int   larguraJanela, alturaJanela;
 extern int   projecaoOrtogonal;     /* 0 perspectiva, 1 ortográfica */
@@ -725,6 +726,7 @@ extern int  contagem[NUM_TIPOS];    /* itens recolhidos, por tipo */
 extern int  tiposItens[NUM_ITENS];  /* tipos atualmente na barra rápida */
 extern int  inventarioAberto;
 static int tipoColocavel(int tipo);
+static int tipoInventariavel(int tipo);
 static void removeTipoEsgotado(int tipo);
 
 void criaItem(int tipo, float x, float y, float z);
@@ -1810,7 +1812,7 @@ void desenhaTransparentes(void)
 
 /* ------------------------------------------------------------------ */
 /* Onde está o olho da câmera (ver CÂMERA): na altura dos olhos em    */
-/* primeira pessoa; atrás e acima do personagem em terceira. Usada    */
+/* primeira pessoa; atrás ou à frente em terceira. Usada              */
 /* pelo gluLookAt e para ordenar os semitransparentes do mais         */
 /* distante ao mais próximo.                                          */
 /* ------------------------------------------------------------------ */
@@ -1821,21 +1823,24 @@ void posicaoDoOlho(float *x, float *y, float *z)
     *y = jogadorY + ALTURA_OLHOS;
     *z = jogadorZ;
 
-    if (modoCamera == TERCEIRA_PESSOA) {
+    if (modoCamera != PRIMEIRA_PESSOA) {
         float dx, dy, dz, d;
         float ry = yaw * PI / 180.0f;
         float direitaX = cosf(ry), direitaZ = sinf(ry); 
-        float pivoX = jogadorX + direitaZ * 0.55f; /*desloca a camera para o ombro direito*/
+        float deslocamentoOmbro = modoCamera == TERCEIRA_PESSOA_FRONTAL
+                                ? 0.0f : 0.55f;
+        float pivoX = jogadorX + direitaX * deslocamentoOmbro;
         float pivoY = jogadorY + ALTURA_OLHOS; 
-        float pivoZ = jogadorZ + direitaZ * 0.55f;
+        float pivoZ = jogadorZ + direitaZ * deslocamentoOmbro;
+        float lado = modoCamera == TERCEIRA_PESSOA_FRONTAL ? 1.0f : -1.0f;
 
         direcaoDoOlhar(&dx, &dy, &dz);
         *x = pivoX; *y = pivoY; *z = pivoZ;
 
         for (d = 0.15f; d <= DISTANCIA_CAMERA; d += 0.15f) {
-            float cx = pivoX - dx * d;
-            float cy = pivoY - dy * d;
-            float cz = pivoZ - dz * d;
+            float cx = pivoX + lado * dx * d;
+            float cy = pivoY + lado * dy * d;
+            float cz = pivoZ + lado * dz * d;
             if (!caixaLivre(cx, cy - 0.2f, cz, 0.35f, 0.4f)) break;
             *x = cx; *y = cy; *z = cz;
         }
@@ -1898,7 +1903,7 @@ void inicializaIluminacao(void)
     glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, atenuacao[0]);
     glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, atenuacao[1]);
     glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, atenuacao[2]);
-    /* A lava usa uma segunda luz local, posicionada na fonte mais proxima. */
+    /* A cena usa uma luz local para a fonte mais próxima do jogador. */
     glEnable(GL_LIGHT1);
     glLightfv(GL_LIGHT1, GL_AMBIENT, semAmbiente);
     {
@@ -1909,13 +1914,22 @@ void inicializaIluminacao(void)
     glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 1.0f);
     glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.12f);
     glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 0.035f);
+    {
+        const GLfloat luzPortatil[] = { 1.0f, 0.78f, 0.42f, 1.0f };
+        glEnable(GL_LIGHT2);
+        glLightfv(GL_LIGHT2, GL_AMBIENT, semAmbiente);
+        glLightfv(GL_LIGHT2, GL_DIFFUSE, luzPortatil);
+        glLightfv(GL_LIGHT2, GL_SPECULAR, luzPortatil);
+        glLightf(GL_LIGHT2, GL_CONSTANT_ATTENUATION, 0.8f);
+        glLightf(GL_LIGHT2, GL_LINEAR_ATTENUATION, 0.12f);
+        glLightf(GL_LIGHT2, GL_QUADRATIC_ATTENUATION, 0.035f);
+    }
     glShadeModel(modoSombreamento);
     atualizaComponentesLuz();
 }
 
-/* A luz da lava acompanha a fonte mais proxima do jogador. A emissao
-   propria do material mantem a lava brilhante mesmo sem luz ambiente. */
-static void defineLuzDaLava(void)
+/* A luz local acompanha lava, lanternas ou tochas colocadas no mundo. */
+static void defineLuzDoMundo(void)
 {
     float melhor = 12.0f * 12.0f;
     GLfloat posicao[4];
@@ -1930,7 +1944,6 @@ static void defineLuzDaLava(void)
                     float dx, dy, dz, d;
                     if (p->blocos[lx][y][lz] != LAVA &&
                         p->blocos[lx][y][lz] != LANTERNA &&
-                        p->blocos[lx][y][lz] != LAMPADA_PORTATIL &&
                         p->blocos[lx][y][lz] != TOCHA) continue;
                     dx = p->px * LADO_PEDACO + lx + 0.5f - jogadorX;
                     dy = y + 0.5f - jogadorY;
@@ -1958,6 +1971,31 @@ static void defineLuzDaLava(void)
         glLightfv(GL_LIGHT1, GL_POSITION, posicao);
     } else {
         glDisable(GL_LIGHT1);
+    }
+}
+
+static int lampadaPortatilSelecionada(void)
+{
+    return tiposItens[itemSelecionado] == LAMPADA_PORTATIL &&
+           contagem[LAMPADA_PORTATIL] > 0;
+}
+
+static void defineLuzDaPortatil(void)
+{
+    if (lampadaPortatilSelecionada()) {
+        float ry = yaw * PI / 180.0f;
+        float maoX = (LARGURA_TRONCO + LARGURA_BRACO) / 2.0f;
+        float maoZ = PROFUNDIDADE_CORPO / 2.0f + 0.08f;
+        const GLfloat posicao[] = {
+            jogadorX + cosf(ry) * maoX + sinf(ry) * maoZ,
+            jogadorY + COMPRIMENTO_MEMBRO + 0.13f,
+            jogadorZ + sinf(ry) * maoX - cosf(ry) * maoZ,
+            1.0f
+        };
+        glEnable(GL_LIGHT2);
+        glLightfv(GL_LIGHT2, GL_POSITION, posicao);
+    } else {
+        glDisable(GL_LIGHT2);
     }
 }
 
@@ -3606,6 +3644,10 @@ void desenhaJogador(void)
     /* braços: manga curta e mão, em sentido oposto à perna do mesmo lado */
     membro(-xBraco, ombro, -angulo, LARGURA_BRACO, CAMISA, PELE, 0.45f);
     membro( xBraco, ombro,  angulo, LARGURA_BRACO, CAMISA, PELE, 0.45f);
+    if (lampadaPortatilSelecionada())
+        caixa(LAMPADA_PORTATIL, xBraco - 0.06f,
+              ombro - COMPRIMENTO_MEMBRO + 0.04f, -meiaProf - 0.08f,
+              0.12f, 0.18f, 0.12f);
 
     /* cabeça, de ombro até ombro + LADO_CABECA (perto de ALTURA_JOGADOR) */
     caixa(PELE, -meiaCabeca, ombro, -meiaCabeca,
@@ -3647,10 +3689,8 @@ void desenhaJogador(void)
 /* ------------------------------------------------------------------ */
 /* Câmera: gluLookAt(olho, alvo, cima) com os mesmos dados nos dois   */
 /* modos. Primeira pessoa: olho na altura dos olhos, alvo logo à      */
-/* frente na direção do olhar. Terceira pessoa: olho DISTANCIA_CAMERA */
-/* atrás, só no plano do chão, e ELEVACAO_CAMERA acima, para a câmera */
-/* nunca entrar no chão; o alvo é a cabeça, deslocada na vertical     */
-/* pelo pitch.                                                        */
+/* frente na direção do olhar. Terceira pessoa traseira: câmera atrás; */
+/* frontal: câmera à frente e voltada para o rosto do personagem.    */
 /* ------------------------------------------------------------------ */
 
 void posicionaCamera(void)
@@ -3660,7 +3700,32 @@ void posicionaCamera(void)
    direcaoDoOlhar(&dx, &dy, &dz);
    posicaoDoOlho(&olhoX, &olhoY, &olhoZ);
 
+   if (modoCamera == TERCEIRA_PESSOA_FRONTAL) {
+       dx = -dx;
+       dy = -dy;
+       dz = -dz;
+   }
    gluLookAt(olhoX, olhoY, olhoZ, olhoX + dx, olhoY + dy, olhoZ + dz, 0.0, 1.0, 0.0);
+}
+
+static void desenhaLampadaNaVisao(void)
+{
+    if (!lampadaPortatilSelecionada()) return;
+
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_TEXTURE_BIT |
+                 GL_DEPTH_BUFFER_BIT | GL_LIGHTING_BIT);
+    glDisable(GL_FOG);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glPushMatrix();
+    glLoadIdentity();
+    glTranslatef(0.52f, -0.42f, -1.25f);
+    glRotatef(24.0f, 0.0f, 1.0f, 0.0f);
+    glScalef(0.18f, 0.22f, 0.18f);
+    glTranslatef(-0.5f, -0.5f, -0.5f);
+    desenhaBloco(LAMPADA_PORTATIL, 1.0f, TODAS_FACES);
+    glPopMatrix();
+    glPopAttrib();
 }
 
 /* ------------------------------------------------------------------ */
@@ -4007,8 +4072,13 @@ void raioDaMira(float *ox, float *oy, float *oz, float *dx, float *dy, float *dz
     direcaoDoOlhar(dx, dy, dz);
     *inicio = 0.0f;
 
-    if (modoCamera == TERCEIRA_PESSOA) {
+    if (modoCamera != PRIMEIRA_PESSOA) {
         float vx = jogadorX - *ox, vy = (jogadorY + ALTURA_OLHOS) - *oy, vz = jogadorZ - *oz;
+        if (modoCamera == TERCEIRA_PESSOA_FRONTAL) {
+            *dx = -*dx;
+            *dy = -*dy;
+            *dz = -*dz;
+        }
         float proj = vx * (*dx) + vy * (*dy) + vz * (*dz);
         *inicio = proj > 0.0f ? proj : 0.0f;
     }
@@ -4194,7 +4264,12 @@ static int tipoColocavel(int tipo)
            tipo == PLANTA || tipo == FLOR_VERMELHA || tipo == COGUMELO ||
            (tipo >= MADEIRA_TABUA && tipo <= CRISTAL) ||
            (tipo >= LANTERNA && tipo <= PEDRA_VULCANICA) ||
-           tipo == LAMPADA_PORTATIL || tipo == TOCHA;
+           tipo == TOCHA;
+}
+
+static int tipoInventariavel(int tipo)
+{
+    return tipoColocavel(tipo) || tipo == LAMPADA_PORTATIL;
 }
 
 static int tipoEstaNaBarra(int tipo)
@@ -4209,7 +4284,7 @@ static int listaForaDaBarra(int lista[NUM_TIPOS])
 {
     int tipo, n = 0;
     for (tipo = 1; tipo < NUM_TIPOS; tipo++)
-        if (tipoColocavel(tipo) && contagem[tipo] > 0 &&
+        if (tipoInventariavel(tipo) && contagem[tipo] > 0 &&
             !tipoEstaNaBarra(tipo))
             lista[n++] = tipo;
     return n;
@@ -4221,14 +4296,14 @@ static int listaCatalogo(int lista[NUM_TIPOS])
 {
     int tipo, n = 0;
     for (tipo = 1; tipo < NUM_TIPOS; tipo++)
-        if (tipoColocavel(tipo)) lista[n++] = tipo;
+        if (tipoInventariavel(tipo)) lista[n++] = tipo;
     return n;
 }
 
 static void adicionaTipoRecente(int tipo)
 {
     int i, selecionado;
-    if (!tipoColocavel(tipo) || tipoEstaNaBarra(tipo)) return;
+    if (!tipoInventariavel(tipo) || tipoEstaNaBarra(tipo)) return;
     for (i = 0; i < NUM_ITENS; i++) {
         if (tiposItens[i] == VAZIO) {
             tiposItens[i] = tipo;
@@ -5158,6 +5233,17 @@ static int materialDeApoio(void)
 
 int teclas[256];        /* teclas de caractere: 1 pressionada, 0 solta */
 int especiais[256];     /* teclas especiais (setas, F5): idem */
+
+static void avancaModoCamera(void)
+{
+    if (modoCamera == PRIMEIRA_PESSOA)
+        modoCamera = TERCEIRA_PESSOA;
+    else if (modoCamera == TERCEIRA_PESSOA)
+        modoCamera = TERCEIRA_PESSOA_FRONTAL;
+    else
+        modoCamera = PRIMEIRA_PESSOA;
+}
+
 void teclado(unsigned char tecla, int x, int y)
 {
     (void)x; (void)y;                       /* posição do mouse: não usada */
@@ -5258,8 +5344,7 @@ void teclado(unsigned char tecla, int x, int y)
             glShadeModel(modoSombreamento);
             break;
         case 'v':
-            modoCamera = (modoCamera == PRIMEIRA_PESSOA) ? TERCEIRA_PESSOA
-                                                         : PRIMEIRA_PESSOA;
+            avancaModoCamera();
             break;
         case '+': case '=': mudaZoom(+1); break;    /* '=' é o + sem Shift */
         case '-': case '_': mudaZoom(-1); break;
@@ -5295,8 +5380,7 @@ void especial(int tecla, int x, int y)
     if (tecla >= 0 && tecla < 256) especiais[tecla] = 1;
 
     if (tecla == GLUT_KEY_F5 && estadoJogo == ESTADO_JOGANDO)
-        modoCamera = (modoCamera == PRIMEIRA_PESSOA) ? TERCEIRA_PESSOA
-                                                     : PRIMEIRA_PESSOA;
+        avancaModoCamera();
 }
 
 void especialSolto(int tecla, int x, int y)
@@ -5650,8 +5734,8 @@ void atualiza(void)
 
     /* o ouvinte fica na câmera de verdade, também em terceira pessoa */
     posicaoDoOlho(&cx, &cy, &cz);
-    if (modoCamera == TERCEIRA_PESSOA) {
-        float vy = (jogadorY + ALTURA_OLHOS + dy * DISTANCIA_CAMERA) - cy;
+    if (modoCamera != PRIMEIRA_PESSOA) {
+        float vy = jogadorY + ALTURA_OLHOS - cy;
         float vx = jogadorX - cx, vz = jogadorZ - cz;
         float len = sqrtf(vx * vx + vy * vy + vz * vz);
         if (len > 0.0001f) { dx = vx / len; dy = vy / len; dz = vz / len; }
@@ -6174,11 +6258,11 @@ void desenhaInventario(void)
 
     glColor3f(1.0f, 0.78f, 0.28f);
     desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f,
-                             y0 + altura - 36.0f, "BLOCOS - MODO CRIATIVO");
+                             y0 + altura - 36.0f, "ITENS - MODO CRIATIVO");
     glColor3f(0.92f, 0.92f, 0.92f);
     desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f,
                              y0 + altura - 66.0f,
-                             "CLIQUE EM UM BLOCO PARA COLOCA-LO NO ESPACO SELECIONADO");
+                             "CLIQUE EM UM ITEM PARA SELECIONA-LO NA BARRA");
     snprintf(selecionado, sizeof selecionado, "Espaco %d selecionado: %s",
              itemSelecionado + 1,
              tiposItens[itemSelecionado] == VAZIO ? "vazio" :
@@ -6236,7 +6320,7 @@ void desenhaInventario(void)
 
     glColor3f(0.9f, 0.9f, 0.9f);
     desenhaTextoCentralizado(FONTE, larguraJanela / 2.0f, y0 + 20.0f,
-                             "E/ESC: fechar   |   itens disponiveis: todos os blocos");
+                             "E/ESC: fechar   |   blocos e lampada portatil");
 }
 
 void cliqueInventario(int x, int y)
@@ -6253,8 +6337,7 @@ void cliqueInventario(int x, int y)
     if (indice < 0) return;
 
     tipo = disponiveis[indice];
-    /* Cada bloco do catálogo funciona como no criativo: ao selecioná-lo,
-       o jogador recebe uma pilha para construir. */
+    /* No modo criativo, a seleção do catálogo fornece uma pilha do item. */
     if (contagem[tipo] == 0) contagem[tipo] = 64;
     tiposItens[itemSelecionado] = tipo;
     tituloSujo = 1;
@@ -6341,7 +6424,7 @@ static void desenhaInstrucoes(void)
         { "1 a 9 / roda",           "escolher o espaco da barra" },
         { "E",                      "abrir ou fechar inventario" },
         { "Tab",                    "liberar ou capturar o cursor" },
-        { "V ou F5",                "alternar primeira/terceira pessoa" },
+        { "V ou F5",                "ciclar camera: 1a/traseira/frontal" },
         { "P",                      "alternar perspectiva/ortografica" },
         { "+ / -",                  "aproximar ou afastar" },
         { "N / T",                  "dia ou noite / ciclo rapido" },
@@ -6719,6 +6802,7 @@ void desenha(void)
 
     if (modoDemonstracao) {
         /* A demonstração usa uma câmera própria, sem alterar a câmera do jogo. */
+        glDisable(GL_LIGHT2);
         glMatrixMode(GL_PROJECTION);
         glPushMatrix();
         glLoadIdentity();
@@ -6744,7 +6828,8 @@ void desenha(void)
     } else {
         posicionaCamera();
         atualizaCeuELuz();                  /* luz e cores, depois do gluLookAt */
-        defineLuzDaLava();                  /* brilho local alaranjado das lagoas */
+        defineLuzDoMundo();                 /* fonte local do cenário: lava, lanterna ou tocha */
+        defineLuzDaPortatil();
         desenhaDomo();                      /* primeiro, sem profundidade */
 
         /* opacos antes dos semitransparentes: a mistura precisa do que
@@ -6753,12 +6838,14 @@ void desenha(void)
         desenhaItens();
         for (int i = 0; i < numInimigos; i++)
             desenhaInimigo(&inimigos[i]);
-        if (modoCamera == TERCEIRA_PESSOA)
+        if (modoCamera != PRIMEIRA_PESSOA)
             desenhaJogador();
         s11_draw_opacas();                  /* fragmentos, antes da transparência */
         desenhaAgua();                      /* superfície da água (listas) */
         desenhaTransparentes();             /* vidro, partículas e fogueira */
         desenhaContorno();                  /* depois da cena, por cima */
+        if (modoCamera == PRIMEIRA_PESSOA)
+            desenhaLampadaNaVisao();
     }
 
     /* interface 2D (semana 10): mira, barra e menus, por cima de tudo */

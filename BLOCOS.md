@@ -22,9 +22,9 @@ O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com célu
 
 ## Uso atual
 
-O chão vulcânico usa a textura rochosa vermelha da célula 22, distinta do Tijolo. A superfície da lava é animada por shader, enquanto a lanterna e a lâmpada portátil compartilham a textura da célula 18.
+O chão vulcânico usa a textura rochosa vermelha da célula 22, distinta do Tijolo. A superfície da lava é animada por shader. Lanterna e lâmpada portátil ainda compartilham a textura da célula 18, mas têm usos diferentes: a lanterna é colocada no mundo e ilumina naquele ponto; a lâmpada portátil não é colocável, fica visível na mão e ilumina o jogador enquanto estiver selecionada na barra.
 
-Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lanterna, a lâmpada portátil e a lava emitem luz local.
+Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lanterna e a lava emitem luz no mundo, e a lâmpada portátil ilumina apenas quando carregada.
 
 ## Referências no código
 
