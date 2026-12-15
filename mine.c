@@ -249,7 +249,38 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define ZUMBI_DANO   22 /* o inimigo todo fica vermelho ao ser atingido */
 #define MACA         23 /* item: maçã, só aparece solta no chão          */
 #define PISTOLA      24 /* pistola e base da mecanica de tiro*/
-#define NUM_TIPOS    25 /* tamanho dos vetores indexados pelo tipo */
+#define MP7        25   /* submetralhadora de alta cadencia */
+#define ESPINGARDA 26   /* escopeta de 5 balotes */
+#define FUZIL      27   /* fuzil automatico */
+#define SNIPER     28   /* rifle de precisao de longo alcance */
+#define LANTERNA   29   /* lanterna tatica */
+#define LAVA       30   /* magma */
+#define BASALTO    31   /* rocha vulcanica escura */
+#define METAL      32  /* BLOCO DE METAL*/
+#define NUM_TIPOS  33  /* tamanho dos vetores indexados pelo tipo */
+#define NUM_ARMAS   5
+
+typedef struct {
+    int   tipoItem;
+    int   dano;
+    float alcance;
+    int   cooldownMs;
+    int   penteMax;
+    int   recargaMs;
+    int   numProjeteis;
+    float espalhamento;
+    int   automatica;
+    const char *arquivoSom;
+} ConfigArma;
+
+static const ConfigArma CONFIG_ARMAS[NUM_ARMAS] = {
+    /* tipoItem,   dano, alcance, cooldownMs, penteMax, recargaMs, proj, spread, auto, som */
+    { PISTOLA,        2,   38.0f,        120,       15,       900,    1, 0.000f,    0, "sons/tiro_pistola.wav"    },
+    { MP7,            2,   28.0f,         65,       30,      1100,    1, 0.028f,    1, "sons/tiro_mp7.wav"        },
+    { ESPINGARDA,     2,   14.0f,        650,        6,      1400,    5, 0.085f,    0, "sons/tiro_espingarda.wav" },
+    { FUZIL,          4,   48.0f,        160,       25,      1300,    1, 0.014f,    1, "sons/tiro_fuzil.wav"      },
+    { SNIPER,        10,   90.0f,       1100,        5,      1600,    1, 0.000f,    0, "sons/tiro_sniper.wav"     }
+};
 
 /* Em que passada de desenho cada tipo entra (ver desenhaOpacos):
    opacos primeiro, depois o recorte (folhas, com vazados) e por último
@@ -267,9 +298,9 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 /* ------------------------------------------------------------------ */
 
 #define LADO_PEDACO   16  /* colunas de cada pedaço, em x e em z */
-#define ALTURA_MUNDO  32  /* andares em y, de 0 a 31 */
+#define ALTURA_MUNDO  64  /* andares em y, de 0 a 64 */
 #ifndef RAIO_PEDACOS
-#define RAIO_PEDACOS   2  /* pedaços gerados em volta do jogador: 5 x 5 */
+#define RAIO_PEDACOS   5  /* pedaços gerados em volta do jogador: 5 x 5 */
 #endif
 #define MAX_PEDACOS   ((2 * RAIO_PEDACOS + 1) * (2 * RAIO_PEDACOS + 1))
 
@@ -434,7 +465,7 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define ALTURA_INIMIGO     1.8f
 #define VELOCIDADE_INIMIGO 2.5f     /* blocos por segundo */
 #define PARADA_INIMIGO     0.55f    /* distância mínima até o jogador */
-#define VIDA_INIMIGO       6
+#define VIDA_INIMIGO       10
 #define DANO_ATAQUE        2        /* vida tirada por golpe do jogador */
 #define RECUO_HORIZONTAL   7.0f     /* velocidade do empurrão, blocos/s */
 #define RECUO_VERTICAL     4.5f
@@ -442,7 +473,10 @@ static void ma_sound_uninit(ma_sound *m) { (void)m; }
 #define DISTANCIA_SPAWN    6.0f     /* surgem a pelo menos isto do jogador */
 #define DESAPARECEM_DE_DIA 1        /* 1: somem ao amanhecer, sem deixar item */
 
-
+void gluPerspective(GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
+void gluLookAt(GLdouble eyeX, GLdouble eyeY, GLdouble eyeZ,
+               GLdouble centerX, GLdouble centerY, GLdouble centerZ,
+               GLdouble upX, GLdouble upY, GLdouble upZ);
 
 /* ================================================================== */
 /* Declarações antecipadas                                            */
@@ -2066,6 +2100,9 @@ void corDaFace(int tipo, float brilho, float tom)
         case ZUMBI_CAMISA: r = 0.15f; g = 0.35f; b = 0.45f; break;
         case ZUMBI_CALCA:  r = 0.25f; g = 0.20f; b = 0.45f; break;
         case ZUMBI_DANO:   r = 0.90f; g = 0.15f; b = 0.15f; break;
+        case LAVA:         r = 1.00f; g = 0.28f; b = 0.04f; break;
+        case BASALTO:      r = 0.16f; g = 0.15f; b = 0.18f; break;
+        case METAL:        r = 0.62f; g = 0.66f; b = 0.72f; break;
         default:     r = 1.00f; g = 0.00f; b = 1.00f; break;   /* rosa = tipo desconhecido */
     }
 
@@ -2352,142 +2389,194 @@ float ruidoOitavas(float x, float z)
 /* blocos. O resultado é limitado para caber a árvore mais alta.      */
 /* ------------------------------------------------------------------ */
 
-int alturaDoTerreno(int x, int z)
+/* Identifica o bioma predominante em (x, z):
+ * 0 = Clareira Central, 1 = Deserto, 2 = Floresta Amazonica,
+ * 3 = Montanha Nevada,  4 = Vulcao */
+static int biomaEm(int x, int z)
 {
-    float r;
-    int h;
+    float distCentro = sqrtf((float)(x * x + z * z));
+    float jitter = (ruidoOitavas(x * 0.025f, z * 0.025f) - 0.5f) * 18.0f;
 
-#if DEMO_PCG_LOCAL
-    /* DEFEITO: o ruído recebe a posição DENTRO do pedaço (0..15), e
-       todos os pedaços saem iguais. O certo é usar sempre a de mundo. */
-    x = localDe(x);
-    z = localDe(z);
-#endif
+    if (distCentro < 24.0f + jitter * 0.4f) return 0;
 
-    /* (float): -DFREQUENCIA=0.06 chega como double; a conta fica em
-       float, como no valor padrão. */
-    r = ruidoOitavas(x * (float)(FREQUENCIA),
-                     z * (float)(FREQUENCIA));                 /* 0..1 */
-    h = ALTURA_BASE + (int)floorf(AMPLITUDE * (r - 0.5f) * 2.0f + 0.5f);
-
-    if (h < 1) h = 1;
-    if (h > ALTURA_MUNDO - 10) h = ALTURA_MUNDO - 10;   /* cabe a árvore */
-    return h;
-}
-
-/* ------------------------------------------------------------------ */
-/* Uma coluna do terreno na posição (x, z) do mundo.                  */
-/* Calcula a altura h e coloca blocos de y = 0 até o topo. Para cada  */
-/* andar y, a sequência de if escolhe o tipo comparando y com h:      */
-/*                                                                    */
-/*   y > h, até NIVEL_AGUA            AGUA   lagos e mar: onde o      */
-/*                                           terreno fica abaixo do   */
-/*                                           nível do mar             */
-/*   h <= NIVEL_AGUA + FAIXA_AREIA                                    */
-/*   e y >= h - 2                     AREIA  margens e fundo          */
-/*   y == h e h >= NIVEL_NEVE         NEVE   picos                    */
-/*   y == h                           GRAMA  o topo das demais        */
-/*   y >= h - 3                       TERRA  algumas camadas          */
-/*   o resto, mais embaixo            PEDRA                           */
-/*                                                                    */
-/* A ordem dos if importa: o primeiro que for verdadeiro decide. Por  */
-/* isso a NEVE vem antes da GRAMA; se viesse depois, nunca seria      */
-/* escolhida, porque o topo já teria virado grama.                    */
-/* ------------------------------------------------------------------ */
-
-void colunaEm(int x, int z)
-{
-#if DEMO_PCG_RAND
-    /* DEFEITO: cada coluna sorteada sozinha, com rand(). Ruído branco:
-       espetos; e, como depende da ordem das chamadas, o terreno muda
-       quando o pedaço é descartado e gerado de novo. */
-    int h = ALTURA_BASE - (int)AMPLITUDE / 2 + rand() % (int)AMPLITUDE;
-#else
-    int h = alturaDoTerreno(x, z);
-#endif
-    int y;
-
-    /* sobe até o topo da coluna, ou até o nível da água se ela for mais
-       baixa, para preencher lagos e mar */
-    for (y = 0; y <= h || y <= NIVEL_AGUA; y++) {
-        if (y > h)                                colocaBloco(AGUA,  x, y, z);
-        else if (h <= NIVEL_AGUA + FAIXA_AREIA &&
-                 y >= h - 2)                      colocaBloco(AREIA, x, y, z);
-        else if (y == h && h >= NIVEL_NEVE)       colocaBloco(NEVE,  x, y, z);
-        else if (y == h)                          colocaBloco(GRAMA, x, y, z);
-        else if (y >= h - 3)                      colocaBloco(TERRA, x, y, z);
-        else                                      colocaBloco(PEDRA, x, y, z);
+    if (fabsf((float)x) >= fabsf((float)z)) {
+        return (x >= 0) ? 1 : 2; /* Leste = Deserto, Oeste = Floresta Amazonica */
+    } else {
+        return (z < 0)  ? 3 : 4; /* Norte = Montanha Nevada, Sul = Vulcao */
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Vegetação: decide, só pela posição e pela semente, o que nasce na  */
-/* coluna (x, z). Só na grama: nem na areia, nem na neve. Usa o canal */
-/* da vegetação, independente do relevo.                              */
-/*                                                                    */
-/*   r < PROB_ARVORE                  TRONCO  uma árvore (arvoreEm)   */
-/*   r < PROB_ARVORE + PROB_FLOR      PLANTA  uma flor, em planos     */
-/*                                            cruzados (semana 8)     */
-/*   o resto                          VAZIO   nada                    */
-/* ------------------------------------------------------------------ */
+/* Peso suave (0..1) da Montanha Nevada (centro em x=0, z=-75) */
+static float fatorMontanhaNeve(int x, int z)
+{
+    float dx = (float)x;
+    float dz = (float)(z + 75);
+    float d = sqrtf(dx * dx + dz * dz);
+    float f = 1.0f - (d / 62.0f);
+    if (f < 0.0f) return 0.0f;
+    return f * f * (3.0f - 2.0f * f);
+}
+
+/* Peso suave (0..1) do Vulcao (centro em x=0, z=+75) */
+static float fatorVulcao(int x, int z, float *distCrateraOut)
+{
+    float dx = (float)x;
+    float dz = (float)(z - 75);
+    float d = sqrtf(dx * dx + dz * dz);
+    float f = 1.0f - (d / 60.0f);
+    if (distCrateraOut) *distCrateraOut = d;
+    if (f < 0.0f) return 0.0f;
+    return f * f * (3.0f - 2.0f * f);
+}
+
+int alturaDoTerreno(int x, int z)
+{
+    float rBase = ruidoOitavas(x * (float)(FREQUENCIA), z * (float)(FREQUENCIA));
+    float rDetalhe = ruidoOitavas(x * 0.09f + 13.7f, z * 0.09f - 7.3f);
+    int bioma = biomaEm(x, z);
+    float hFloat = (float)ALTURA_BASE + AMPLITUDE * (rBase - 0.5f) * 1.4f;
+    float fNeve = fatorMontanhaNeve(x, z);
+    float distVulcao = 999.0f;
+    float fVulc = fatorVulcao(x, z, &distVulcao);
+
+    if (bioma == 0) {
+        /* Clareira inicial relativamente plana para construir defesas */
+        hFloat = (float)ALTURA_BASE + (rBase - 0.5f) * 2.5f;
+    } else if (bioma == 1) {
+        /* Deserto: dunas alongadas e onduladas */
+        float duna = sinf(x * 0.08f + rBase * 3.0f) * 2.2f + (rDetalhe - 0.5f) * 2.0f;
+        hFloat = (float)ALTURA_BASE + 1.0f + duna;
+    } else if (bioma == 2) {
+        /* Floresta Amazonica: terreno umido com leitos de rios/igarapes */
+        float rio = fabsf(ruidoOitavas(x * 0.035f + 40.0f, z * 0.035f) - 0.5f);
+        hFloat = (float)ALTURA_BASE + (rBase - 0.45f) * 5.0f;
+        if (rio < 0.055f)
+            hFloat = (float)NIVEL_AGUA - 2.0f; /* canal de rio amazonico */
+    }
+
+    /* Elevacao da Montanha Nevada (Norte) */
+    if (fNeve > 0.0f) {
+        hFloat += fNeve * 22.0f + (rDetalhe - 0.5f) * 3.0f * fNeve;
+    }
+
+    /* Elevacao do Cone Vulcanico + Cratera afundada no topo (Sul) */
+    if (fVulc > 0.0f) {
+        float cone = fVulc * 21.0f + (rDetalhe - 0.5f) * 2.5f * fVulc;
+        if (distVulcao < 9.5f) {
+            /* Afunda o centro do cone para formar a boca da cratera com lava */
+            float afunda = (1.0f - distVulcao / 9.5f) * 7.5f;
+            cone -= afunda;
+        }
+        hFloat += cone;
+    }
+
+    int h = (int)floorf(hFloat + 0.5f);
+    if (h < 1) h = 1;
+    if (h > ALTURA_MUNDO - 11) h = ALTURA_MUNDO - 11; /* cabe copa gigante */
+    return h;
+}
+
+void colunaEm(int x, int z)
+{
+    int h = alturaDoTerreno(x, z);
+    int bioma = biomaEm(x, z);
+    float fNeve = fatorMontanhaNeve(x, z);
+    float distVulcao = 999.0f;
+    float fVulc = fatorVulcao(x, z, &distVulcao);
+    int nivelLavaCratera = ALTURA_BASE + 14;
+    int y;
+
+    /* Cratera do vulcao: preenche o fundo afundado com LAVA */
+    if (fVulc > 0.45f && distVulcao < 8.5f) {
+        int topoLoop = (h > nivelLavaCratera) ? h : nivelLavaCratera;
+        for (y = 0; y <= topoLoop; y++) {
+            if (y > h) colocaBloco(LAVA, x, y, z);
+            else       colocaBloco(BASALTO, x, y, z);
+        }
+        return;
+    }
+
+    for (y = 0; y <= h || (bioma != 1 && fNeve < 0.2f && fVulc < 0.2f && y <= NIVEL_AGUA); y++) {
+        if (y > h) {
+            colocaBloco(AGUA, x, y, z);
+        } else if (fVulc > 0.28f) {
+            /* Encostas vulcanicas em Basalto e Pedra */
+            if (y == h && distVulcao < 12.0f && ((x + z) & 3) == 0)
+                colocaBloco(LAVA, x, y, z); /* veios de magma na borda */
+            else if (y >= h - 2)
+                colocaBloco(BASALTO, x, y, z);
+            else
+                colocaBloco(PEDRA, x, y, z);
+        } else if (fNeve > 0.25f) {
+            /* Montanha Nevada: topo branco, encosta rochosa */
+            if (y == h && fNeve > 0.42f)
+                colocaBloco(NEVE, x, y, z);
+            else if (y == h && fNeve <= 0.42f)
+                colocaBloco(PEDRA, x, y, z);
+            else
+                colocaBloco(PEDRA, x, y, z);
+        } else if (bioma == 1) {
+            /* Deserto: camadas de areia sobre pedra */
+            if (y >= h - 3) colocaBloco(AREIA, x, y, z);
+            else            colocaBloco(PEDRA, x, y, z);
+        } else {
+            /* Floresta Amazonica e Clareira Central */
+            if (h <= NIVEL_AGUA + FAIXA_AREIA && y >= h - 2)
+                colocaBloco(AREIA, x, y, z);
+            else if (y == h)
+                colocaBloco(GRAMA, x, y, z);
+            else if (y >= h - 3)
+                colocaBloco(TERRA, x, y, z);
+            else
+                colocaBloco(PEDRA, x, y, z);
+        }
+    }
+}
 
 int vegetacaoEm(int x, int z)
 {
     int h = alturaDoTerreno(x, z);
+    int bioma = biomaEm(x, z);
+    float fNeve = fatorMontanhaNeve(x, z);
+    float fVulc = fatorVulcao(x, z, NULL);
     float r;
 
-    if (h <= NIVEL_AGUA + FAIXA_AREIA || h >= NIVEL_NEVE) return VAZIO;
+    /* Sem vegetacao dentro da agua, na neve alta ou no vulcao */
+    if (h <= NIVEL_AGUA || fNeve > 0.30f || fVulc > 0.22f) return VAZIO;
+
+    /* Clareira inicial livre para combate e construcao */
     if (abs(x - (int)INICIO_X) <= RAIO_CLAREIRA &&
         abs(z - (int)INICIO_Z) <= RAIO_CLAREIRA)
-        return VAZIO;   /* clareira no início: nada tapa a câmera de trás */
+        return VAZIO;
+
     r = espalha(x, z, CANAL_VEGETACAO);
-    if (r < PROB_ARVORE)             return TRONCO;
+
+    if (bioma == 1) {
+        /* Deserto: cactos esparsos (reutiliza TRONCO em arvoreEm como cacto) */
+        if (r < 0.012f) return TRONCO;
+        return VAZIO;
+    }
+
+    if (bioma == 2) {
+        /* Floresta Amazonica: arvores muito densas e vegetacao rasteira */
+        if (r < PROB_ARVORE * 3.2f) return TRONCO;
+        if (r < PROB_ARVORE * 3.2f + PROB_FLOR * 2.5f) return PLANTA;
+        return VAZIO;
+    }
+
+    /* Transicao normal */
+    if (r < PROB_ARVORE) return TRONCO;
     if (r < PROB_ARVORE + PROB_FLOR) return PLANTA;
     return VAZIO;
 }
 
-
-/* ================================================================== */
-/* PEDAÇOS DO MUNDO (semana 12)                                       */
-/*                                                                    */
-/* Uma matriz infinita não existe. O mundo é dividido em pedaços de   */
-/* LADO_PEDACO x LADO_PEDACO colunas, cada um com a sua matriz        */
-/* [x][y][z]. Só os pedaços em volta do personagem existem na         */
-/* memória, numa tabela; a cada quadro, os que saíram do raio são     */
-/* descartados e os que entraram são gerados. Vista de cima, com      */
-/* RAIO_PEDACOS = 2 (J é o pedaço do personagem):                     */
-/*                                                                    */
-/*      .  .  .  .  .                                                 */
-/*      .  .  .  .  .       25 pedaços ativos; ao andar para a        */
-/*      .  .  J  .  .       direita, a coluna da esquerda sai e uma   */
-/*      .  .  .  .  .       nova entra pela direita                   */
-/*      .  .  .  .  .                                                 */
-/*                                                                    */
-/* Um pedaço descartado volta idêntico porque é recalculado pela      */
-/* semente. Só o que o jogador MUDOU (blocos quebrados e colocados)   */
-/* precisa ser guardado à parte: as alterações.                       */
-/* ================================================================== */
-
-Pedaco pedacos[MAX_PEDACOS];            /* a tabela dos pedaços ativos */
-static Pedaco *pedacoGerando = NULL;    /* durante geraPedaco: onde gravar */
-
-/* ------------------------------------------------------------------ */
-/* Conversão mundo -> pedaço. O índice do pedaço é a divisão por 16   */
-/* arredondada PARA BAIXO; a posição local é o que sobra, 0..15.      */
-/*                                                                    */
-/*   coluna c     -17   -16    -1     0    15    16                   */
-/*   pedaço        -2    -1    -1     0     0     1                   */
-/*   local         15     0    15     0    15     0                   */
-/*                                                                    */
-/* Em C, a divisão inteira arredonda RUMO A ZERO: -1 / 16 dá 0, e as  */
-/* colunas -1 e 0 cairiam no mesmo pedaço (coluna duplicada perto da  */
-/* origem). Por isso as negativas são tratadas à parte.               */
-/* ------------------------------------------------------------------ */
+Pedaco pedacos[MAX_PEDACOS];          /* a tabela dos pedacos ativos */
+static Pedaco *pedacoGerando = NULL;  /* durante geraPedaco: onde gravar */
 
 int pedacoDe(int c)
 {
 #if DEMO_PCG_TRUNCA
-    return c / LADO_PEDACO;     /* DEFEITO: trunca rumo a zero */
+    return c / LADO_PEDACO;
 #else
     return c >= 0 ? c / LADO_PEDACO : (c + 1) / LADO_PEDACO - 1;
 #endif
@@ -2495,13 +2584,10 @@ int pedacoDe(int c)
 
 int localDe(int c)
 {
-    int r = c % LADO_PEDACO;    /* em C, -1 % 16 dá -1 */
-    return r < 0 ? r + LADO_PEDACO : r;     /* sempre 0..15 */
+    int r = c % LADO_PEDACO;
+    return r < 0 ? r + LADO_PEDACO : r;
 }
 
-/* Busca o pedaço (px, pz) na tabela; NULL se não está gerado. A busca
-   é linear (são poucos); guarda o último achado, que quase sempre é o
-   da próxima consulta (blocos vizinhos). */
 Pedaco *pedacoEm(int px, int pz)
 {
     static int ultimo = 0;
@@ -2511,32 +2597,21 @@ Pedaco *pedacoEm(int px, int pz)
         pedacos[ultimo].px == px && pedacos[ultimo].pz == pz)
         return &pedacos[ultimo];
 
-    for (i = 0; i < MAX_PEDACOS; i++)
+    for (i = 0; i < MAX_PEDACOS; i++) {
         if (pedacos[i].ativo && pedacos[i].px == px && pedacos[i].pz == pz) {
             ultimo = i;
             return &pedacos[i];
         }
+    }
     return NULL;
 }
 
-/* ------------------------------------------------------------------ */
-/* Acesso à matriz, sempre em coordenadas de MUNDO. As três funções   */
-/* mantêm o nome e a assinatura de antes da semana 12; só passam a    */
-/* converter mundo -> pedaço. Assim o resto do jogo (faces ocultas,   */
-/* colisão, mira, edição) não precisou mudar.                         */
-/* ------------------------------------------------------------------ */
-
-/* 1 se (x, y, z) está num pedaço gerado e dentro da altura */
 int dentroDoMundo(int x, int y, int z)
 {
     return y >= 0 && y < ALTURA_MUNDO &&
            pedacoEm(pedacoDe(x), pedacoDe(z)) != NULL;
 }
 
-/* Grava um bloco. Durante a geração, grava SÓ no pedaço em geração e
-   ignora o que cai fora dele: é o que recorta a copa de uma árvore
-   plantada perto da borda (a outra parte aparece quando o vizinho for
-   gerado, igual, porque a decisão é determinística). */
 void colocaBloco(int tipo, int x, int y, int z)
 {
     Pedaco *p;
@@ -2545,18 +2620,17 @@ void colocaBloco(int tipo, int x, int y, int z)
 
     if (pedacoGerando) {
         p = pedacoGerando;
-        if (x <  p->px * LADO_PEDACO || x >= (p->px + 1) * LADO_PEDACO ||
-            z <  p->pz * LADO_PEDACO || z >= (p->pz + 1) * LADO_PEDACO)
-            return;                         /* fora do pedaço em geração */
+        if (x < p->px * LADO_PEDACO || x >= (p->px + 1) * LADO_PEDACO ||
+            z < p->pz * LADO_PEDACO || z >= (p->pz + 1) * LADO_PEDACO)
+            return;
     } else {
         p = pedacoEm(pedacoDe(x), pedacoDe(z));
-        if (!p) return;                     /* pedaço não gerado */
-        sujaPedacoEVizinhos(p->px, p->pz);  /* edição: regravar o desenho */
+        if (!p) return;
+        sujaPedacoEVizinhos(p->px, p->pz);
     }
     p->blocos[localDe(x)][y][localDe(z)] = (unsigned char)tipo;
 }
 
-/* Lê um bloco; fora do mundo gerado não há bloco */
 int blocoNoMundo(int x, int y, int z)
 {
     Pedaco *p;
@@ -2567,8 +2641,6 @@ int blocoNoMundo(int x, int y, int z)
     return p->blocos[localDe(x)][y][localDe(z)];
 }
 
-/* y do bloco mais alto da coluna (sem contar nuvens e plantas), ou -1
-   se a coluna está vazia ou o pedaço não está gerado */
 int topoDaColuna(int x, int z)
 {
     int y;
@@ -2580,50 +2652,52 @@ int topoDaColuna(int x, int z)
     return -1;
 }
 
-/* ------------------------------------------------------------------ */
-/* Árvore no formato do Minecraft, plantada no quadrado (x, z).       */
-/* Primeiro descobre a altura do chão ali, para a árvore nascer em    */
-/* cima da grama. Depois empilha, a partir do chão:                   */
-/*                                                                    */
-/*   chao+7          F            1 folha no topo                     */
-/*   chao+6       F  F  F         camada 3 x 3                        */
-/*   chao+5    F  F  T  F  F      camada 5 x 5, tronco no meio        */
-/*   chao+4    F  F  T  F  F      camada 5 x 5, tronco no meio        */
-/*   chao+3          T                                                */
-/*   chao+2          T                                                */
-/*   chao+1          T            tronco: 5 blocos                    */
-/*   chao      (grama do mapa)                                        */
-/*                                                                    */
-/* dx e dz são deslocamentos em relação ao tronco: dx = -2 é dois     */
-/* blocos à esquerda, dx = 2 é dois à direita, e assim por diante.    */
-/* ------------------------------------------------------------------ */
-
 void arvoreEm(int x, int z)
 {
     int chao = alturaDoTerreno(x, z);
+    int bioma = biomaEm(x, z);
     int y, dx, dz;
 
-    /* tronco: mesma posição (x, z), subindo 5 andares */
+    if (bioma == 1) {
+        /* No Deserto, gera um cacto vertical de 3 blocos sem folhas */
+        for (y = chao + 1; y <= chao + 3; y++)
+            colocaBloco(TRONCO, x, y, z);
+        return;
+    }
+
+    if (bioma == 2) {
+        /* Floresta Amazonica: arvore alta (7 blocos de tronco + copa ampla) */
+        for (y = chao + 1; y <= chao + 7; y++)
+            colocaBloco(TRONCO, x, y, z);
+
+        for (y = chao + 6; y <= chao + 8; y++)
+            for (dx = -3; dx <= 3; dx++)
+                for (dz = -3; dz <= 3; dz++)
+                    if ((dx * dx + dz * dz <= 10) && (dx != 0 || dz != 0 || y > chao + 7))
+                        colocaBloco(FOLHA, x + dx, y, z + dz);
+
+        for (dx = -1; dx <= 1; dx++)
+            for (dz = -1; dz <= 1; dz++)
+                colocaBloco(FOLHA, x + dx, chao + 9, z + dz);
+        return;
+    }
+
+    /* Arvore padrao nas areas de transicao */
     for (y = chao + 1; y <= chao + 5; y++)
         colocaBloco(TRONCO, x, y, z);
 
-    /* duas camadas largas de folhas, de 2 para cada lado do tronco */
     for (y = chao + 4; y <= chao + 5; y++)
         for (dx = -2; dx <= 2; dx++)
             for (dz = -2; dz <= 2; dz++)
-                if (dx != 0 || dz != 0)     /* pula o centro: ali está o tronco */
+                if (dx != 0 || dz != 0)
                     colocaBloco(FOLHA, x + dx, y, z + dz);
 
-    /* camada menor, de 1 para cada lado; o tronco já acabou, então o
-       centro também recebe folha */
     for (dx = -1; dx <= 1; dx++)
         for (dz = -1; dz <= 1; dz++)
             colocaBloco(FOLHA, x + dx, chao + 6, z + dz);
 
-    /* folha do topo, bem em cima do tronco */
     colocaBloco(FOLHA, x, chao + 7, z);
 }
-
 /* ------------------------------------------------------------------ */
 /* Nuvem: uma placa retangular de blocos brancos, sempre na altura    */
 /* y = ALTURA_NUVEM, como as nuvens achatadas do Minecraft.           */
@@ -2884,7 +2958,9 @@ void iniciaMundo(void)
 }
 
 const int tiposItens[NUM_ITENS] = {
-    GRAMA, TERRA, PEDRA, TRONCO, FOLHA, AREIA, AGUA, NEVE, VIDRO, PISTOLA
+    TRONCO, PEDRA, VIDRO, PEDRA,
+    PISTOLA, MP7, ESPINGARDA, FUZIL, SNIPER,
+    LANTERNA
 };
 int itemSelecionado = 0;
 
@@ -3088,7 +3164,7 @@ void aplicaProjecao(void)
     if (projecaoOrtogonal)
         glOrtho(-10.0 * aspecto, 10.0 * aspecto, -10.0, 10.0, 0.1, 200.0);
     else
-        gluPerspective(campoDeVisao, aspecto, 0.1, 200.0);
+        gluPerspective(campoDeVisao, aspecto, 0.1, 260.0);
 
     glMatrixMode(GL_MODELVIEW);             /* volta para a matriz dos objetos */
 }
@@ -3177,15 +3253,18 @@ static void membro(float x, float y, float angulo, float largura,
 #define MUNICAO_MAX_PISTOLA 15
 #define RECARGA_PISTOLA_MS  900
 
-static int   ultimoTiroMs  = -1000;
-static float recuoPistola  = 0.0f;
-static float claraoPistola = 0.0f;
-static int   municaoPistola    = MUNICAO_MAX_PISTOLA;
-static int   recarregandoAteMs = 0;
+static int   ultimoTiroMs               = -1000;
+static float recuoPistola               = 0.0f;
+static float claraoPistola              = 0.0f;
+static int   botaoEsquerdoSegurado      = 0;
+static int   zoomSniperAtivo            = 0;
+static int   municaoArmas[NUM_ARMAS]    = { 15, 30, 6, 25, 5 };
+static int   recarregandoArmas[NUM_ARMAS] = { 0, 0, 0, 0, 0 };
 
-static void iniciaRecargaPistola(void);
-static void desenhaModeloPistola3D(void);
-static void atiraPistola(void);
+static int  indiceArmaPorItem(int tipoItem);
+static void desenhaModeloArma3D(int tipoItem);
+static void iniciaRecargaArmaAtual(void);
+static void atiraArmaAtual(void);
 
 void desenhaJogador(void)
 {
@@ -3212,8 +3291,8 @@ void desenhaJogador(void)
     /* braços: manga curta e mão, em sentido oposto à perna do mesmo lado */
     membro(-xBraco, ombro, -angulo, LARGURA_BRACO, CAMISA, PELE, 0.45f);
     {
-        int comPistola = (tiposItens[itemSelecionado] == PISTOLA);
-        float anguloDir = comPistola ? (85.0f - recuoPistola * 14.0f) : angulo;
+        int comArma = (indiceArmaPorItem(tiposItens[itemSelecionado]) >= 0);
+        float anguloDir = comArma ? (85.0f - recuoPistola * 14.0f) : angulo;
         membro(xBraco, ombro, anguloDir, LARGURA_BRACO, CAMISA, PELE, 0.45f);
     }
 
@@ -3240,15 +3319,15 @@ void desenhaJogador(void)
     caixa(OLHO,  0.04f, ALTURA_OLHOS - 0.03f, -meiaCabeca - 0.015f,
           0.05f, 0.05f, 0.01f);
 
-    if (tiposItens[itemSelecionado] == PISTOLA) {
-        glDisable(GL_TEXTURE_2D);
-        glPushMatrix();
-        glTranslatef(xBraco, ombro - 0.03f,
-                     -COMPRIMENTO_MEMBRO * 0.82f + recuoPistola * 0.07f);
-        glRotatef(recuoPistola * 12.0f, 1.0f, 0.0f, 0.0f);
-        desenhaModeloPistola3D();
-        glPopMatrix();
-    }
+    if (indiceArmaPorItem(tiposItens[itemSelecionado]) >= 0) {
+    glDisable(GL_TEXTURE_2D);
+    glPushMatrix();
+    glTranslatef(xBraco, ombro - 0.03f,
+                 -COMPRIMENTO_MEMBRO * 0.82f + recuoPistola * 0.07f);
+    glRotatef(recuoPistola * 12.0f, 1.0f, 0.0f, 0.0f);
+    desenhaModeloArma3D(tiposItens[itemSelecionado]);
+    glPopMatrix();
+}
 
     glPopMatrix();
 }
@@ -3795,9 +3874,11 @@ static void desenhaModeloPistola3D(void)
    senão quebra o bloco; o direito coloca. Usa o resultado do quadro. */
 void cliqueEdicao(int botao)
 {
-    if (tiposItens[itemSelecionado] == PISTOLA) {
+   if (indiceArmaPorItem(tiposItens[itemSelecionado]) >= 0) {
         if (botao == GLUT_LEFT_BUTTON)
-            atiraPistola();
+            atiraArmaAtual();
+        else if (botao == GLUT_RIGHT_BUTTON && tiposItens[itemSelecionado] == SNIPER)
+            zoomSniperAtivo = !zoomSniperAtivo;
         return;
     }
 
@@ -4436,81 +4517,207 @@ static void emitir(int tipo, float x, float y, float z, int n, float r, float g,
     }
 }
 
-static void iniciaRecargaPistola(void)
+static int indiceArmaPorItem(int tipoItem)
 {
-    int agoraMs = glutGet(GLUT_ELAPSED_TIME);
-    if (municaoPistola >= MUNICAO_MAX_PISTOLA) return;
-    if (agoraMs < recarregandoAteMs) return; /* ja esta recarregando */
-    recarregandoAteMs = agoraMs + RECARGA_PISTOLA_MS;
+    int i;
+    for (i = 0; i < NUM_ARMAS; i++) {
+        if (CONFIG_ARMAS[i].tipoItem == tipoItem)
+            return i;
+    }
+    return -1;
 }
 
-static void atiraPistola(void)
+static void desenhaModeloMP73D(void)
 {
-    float ox, oy, oz, dx, dy, dz, inicio, fim;
-    Alvo alvoTiro;
-    int inimigoAcertado = -1;
-    float melhor;
-    int i;
+    glColor3f(0.16f, 0.17f, 0.20f);
+    caixa(PEDRA, -0.022f, 0.00f, -0.24f, 0.044f, 0.048f, 0.28f);
+    glColor3f(0.28f, 0.30f, 0.34f);
+    caixa(PEDRA, -0.014f, 0.048f, -0.22f, 0.028f, 0.012f, 0.24f);
+    glColor3f(0.12f, 0.12f, 0.14f);
+    caixa(PEDRA, -0.018f, -0.10f, -0.03f, 0.036f, 0.10f, 0.044f);
+    caixa(PEDRA, -0.014f, -0.055f, -0.19f, 0.028f, 0.055f, 0.030f);
+
+    if (claraoPistola > 0.0f) {
+        glColor3f(1.0f, 0.85f, 0.20f);
+        caixa(PEDRA, -0.035f, 0.005f, -0.30f, 0.07f, 0.065f, 0.06f);
+    }
+}
+
+static void desenhaModeloEspingarda3D(void)
+{
+    glColor3f(0.45f, 0.26f, 0.12f);
+    caixa(PEDRA, -0.022f, -0.045f, 0.02f, 0.044f, 0.065f, 0.16f);
+    glColor3f(0.22f, 0.23f, 0.26f);
+    caixa(PEDRA, -0.018f, 0.012f, -0.36f, 0.036f, 0.034f, 0.38f);
+    glColor3f(0.42f, 0.24f, 0.10f);
+    caixa(PEDRA, -0.024f, -0.015f, -0.25f, 0.048f, 0.028f, 0.13f);
+
+    if (claraoPistola > 0.0f) {
+        glColor3f(1.0f, 0.80f, 0.15f);
+        caixa(PEDRA, -0.055f, -0.015f, -0.43f, 0.11f, 0.095f, 0.07f);
+    }
+}
+
+static void desenhaModeloFuzil3D(void)
+{
+    glColor3f(0.18f, 0.19f, 0.21f);
+    caixa(PEDRA, -0.022f, -0.02f, -0.26f, 0.044f, 0.052f, 0.40f);
+    glColor3f(0.12f, 0.12f, 0.14f);
+    caixa(PEDRA, -0.012f, 0.012f, -0.38f, 0.024f, 0.022f, 0.12f);
+    glColor3f(0.25f, 0.26f, 0.28f);
+    caixa(PEDRA, -0.016f, -0.095f, -0.14f, 0.032f, 0.08f, 0.048f);
+    caixa(PEDRA, -0.014f, 0.032f, -0.14f, 0.028f, 0.022f, 0.12f);
+
+    if (claraoPistola > 0.0f) {
+        glColor3f(1.0f, 0.85f, 0.20f);
+        caixa(PEDRA, -0.04f, -0.005f, -0.44f, 0.08f, 0.075f, 0.06f);
+    }
+}
+
+static void desenhaModeloSniper3D(void)
+{
+    glColor3f(0.20f, 0.25f, 0.19f);
+    caixa(PEDRA, -0.022f, -0.025f, -0.28f, 0.044f, 0.050f, 0.46f);
+    glColor3f(0.12f, 0.13f, 0.14f);
+    caixa(PEDRA, -0.013f, 0.010f, -0.48f, 0.026f, 0.024f, 0.20f);
+    glColor3f(0.08f, 0.08f, 0.10f);
+    caixa(PEDRA, -0.018f, 0.035f, -0.22f, 0.036f, 0.036f, 0.18f);
+
+    if (claraoPistola > 0.0f) {
+        glColor3f(1.0f, 0.88f, 0.25f);
+        caixa(PEDRA, -0.045f, -0.01f, -0.55f, 0.09f, 0.085f, 0.07f);
+    }
+}
+
+static void desenhaModeloArma3D(int tipoItem)
+{
+    switch (tipoItem) {
+        case MP7:        desenhaModeloMP73D();        break;
+        case ESPINGARDA: desenhaModeloEspingarda3D(); break;
+        case FUZIL:      desenhaModeloFuzil3D();      break;
+        case SNIPER:     desenhaModeloSniper3D();     break;
+        default:         desenhaModeloPistola3D();    break;
+    }
+}
+
+static void iniciaRecargaArmaAtual(void)
+{
+    int idx = indiceArmaPorItem(tiposItens[itemSelecionado]);
     int agoraMs = glutGet(GLUT_ELAPSED_TIME);
+    if (idx < 0) return;
+    if (municaoArmas[idx] >= CONFIG_ARMAS[idx].penteMax) return;
+    if (agoraMs < recarregandoArmas[idx]) return;
+    recarregandoArmas[idx] = agoraMs + CONFIG_ARMAS[idx].recargaMs;
+}
 
-/* Se esta no meio de uma recarga, nao dispara */
-    if (agoraMs < recarregandoAteMs) return;
+static void atiraArmaAtual(void)
+{
+    float ox, oy, oz, dxBase, dyBase, dzBase, inicio, fim;
+    int idx = indiceArmaPorItem(tiposItens[itemSelecionado]);
+    int agoraMs = glutGet(GLUT_ELAPSED_TIME);
+    int p;
 
-    /* Se o pente acabou, inicia recarga automatica e cancela o tiro */
-    if (municaoPistola <= 0) {
-        iniciaRecargaPistola();
+    if (idx < 0) return;
+    if (agoraMs < recarregandoArmas[idx]) return;
+
+    if (municaoArmas[idx] <= 0) {
+        iniciaRecargaArmaAtual();
         return;
     }
 
-    if (agoraMs - ultimoTiroMs < 120) return;
+    if (agoraMs - ultimoTiroMs < CONFIG_ARMAS[idx].cooldownMs) return;
     ultimoTiroMs  = agoraMs;
-    municaoPistola--;
+    municaoArmas[idx]--;
     recuoPistola  = 1.0f;
     claraoPistola = 0.05f;
 
-    if (audioOK)
-        ma_engine_play_sound(&motorAudio, "sons/tiro_pistola.wav", NULL);
-
-    raioDaMira(&ox, &oy, &oz, &dx, &dy, &dz, &inicio, &fim);
-    fim = inicio + ALCANCE_PISTOLA;
-    percursoEmGrade(ox, oy, oz, dx, dy, dz, inicio, fim, &alvoTiro);
-
-    melhor = alvoTiro.acertou ? alvoTiro.distancia : INFINITO;
-
-    for (i = 0; i < numInimigos; i++) {
-        const Inimigo *e = &inimigos[i];
-        float minimo[3] = { e->x - LARGURA_INIMIGO / 2.0f, e->y,
-                            e->z - LARGURA_INIMIGO / 2.0f };
-        float maximo[3] = { e->x + LARGURA_INIMIGO / 2.0f, e->y + ALTURA_INIMIGO,
-                            e->z + LARGURA_INIMIGO / 2.0f };
-        float t;
-        if (raioContraCaixa(ox, oy, oz, dx, dy, dz, minimo, maximo, &t) &&
-            t >= inicio && t < melhor) {
-            melhor = t;
-            inimigoAcertado = i;
+    if (audioOK) {
+        FILE *f = fopen(CONFIG_ARMAS[idx].arquivoSom, "rb");
+        if (f) {
+            fclose(f);
+            ma_engine_play_sound(&motorAudio, CONFIG_ARMAS[idx].arquivoSom, NULL);
+        } else {
+            ma_engine_play_sound(&motorAudio, "sons/tiro_pistola.wav", NULL);
         }
     }
 
-    if (inimigoAcertado >= 0) {
-        Inimigo *e = &inimigos[inimigoAcertado];
-        float hx = ox + dx * melhor;
-        float hy = oy + dy * melhor;
-        float hz = oz + dz * melhor;
+    raioDaMira(&ox, &oy, &oz, &dxBase, &dyBase, &dzBase, &inicio, &fim);
+    fim = CONFIG_ARMAS[idx].alcance;
 
-        emitir(S11_FAISCA, hx, hy, hz, 8, 1.0f, 0.25f, 0.15f);
-        e->vida -= DANO_PISTOLA;
-        e->ferido = 0.3f; /* pisca vermelho, sem knockback */
+    for (p = 0; p < CONFIG_ARMAS[idx].numProjeteis; p++) {
+        float esp = CONFIG_ARMAS[idx].espalhamento;
+        float dx = dxBase + (((float)rand() / RAND_MAX) * 2.0f - 1.0f) * esp;
+        float dy = dyBase + (((float)rand() / RAND_MAX) * 2.0f - 1.0f) * esp;
+        float dz = dzBase + (((float)rand() / RAND_MAX) * 2.0f - 1.0f) * esp;
+        float len = sqrtf(dx * dx + dy * dy + dz * dz);
+        Alvo alvoTiro;
+        int inimigoAcertado = -1;
+        float melhor = fim;
+        int i;
 
-        if (e->vida <= 0) {
-            criaItem(ZUMBI_PELE, e->x, e->y, e->z);
-            removeInimigo(inimigoAcertado);
-            atualizaMira();
+        if (len > 0.0001f) { dx /= len; dy /= len; dz /= len; }
+
+        if (percursoEmGrade(ox, oy, oz, dx, dy, dz, inicio, fim, &alvoTiro))
+            melhor = alvoTiro.distancia;
+
+        for (i = 0; i < numInimigos; i++) {
+            float minimo[3] = {
+                inimigos[i].x - 0.35f,
+                inimigos[i].y,
+                inimigos[i].z - 0.35f
+            };
+            float maximo[3] = {
+                inimigos[i].x + 0.35f,
+                inimigos[i].y + 1.80f,
+                inimigos[i].z + 0.35f
+            };
+            float t;
+            if (raioContraCaixa(ox, oy, oz, dx, dy, dz, minimo, maximo, &t) &&
+                t >= inicio && t < melhor) {
+                melhor = t;
+                inimigoAcertado = i;
+            }
         }
-    } else if (alvoTiro.acertou) {
-        float hx = ox + dx * alvoTiro.distancia - dx * 0.05f;
-        float hy = oy + dy * alvoTiro.distancia - dy * 0.05f;
-        float hz = oz + dz * alvoTiro.distancia - dz * 0.05f;
-        emitir(S11_FAISCA, hx, hy, hz, 10, 1.0f, 0.78f, 0.25f);
+
+        if (inimigoAcertado >= 0) {
+            Inimigo *e = &inimigos[inimigoAcertado];
+            int dano = CONFIG_ARMAS[idx].dano;
+            emitir(S11_FAISCA, ox + dx * melhor, oy + dy * melhor, oz + dz * melhor,
+                   6, 1.5f, 3.0f, 0.4f);
+            if (e->vida <= dano) {
+                /* Garante o abate limpo usando a propria funcao de morte do jogo */
+                e->vida = 1;
+                atacaInimigo(inimigoAcertado);
+            } else {
+                e->vida  -= dano;
+                e->ferido = 0.3f;
+            }
+        } else if (alvoTiro.acertou) {
+            emitir(S11_FAISCA, ox + dx * alvoTiro.distancia,
+                   oy + dy * alvoTiro.distancia,
+                   oz + dz * alvoTiro.distancia,
+                   5, 1.2f, 2.5f, 0.35f);
+        }
+
+        if (inimigoAcertado >= 0) {
+            Inimigo *e = &inimigos[inimigoAcertado];
+            int dano = CONFIG_ARMAS[idx].dano;
+            emitir(S11_FAISCA, ox + dx * melhor, oy + dy * melhor, oz + dz * melhor,
+                   6, 1.5f, 3.0f, 0.4f);
+            if (e->vida <= dano) {
+                e->vida = 1;
+                atacaInimigo(inimigoAcertado);
+            } else {
+                e->vida  -= dano;
+                e->ferido = 0.3f;
+            }
+        } else if (alvoTiro.acertou) {
+        } else if (alvoTiro.acertou) {
+            emitir(S11_FAISCA, ox + dx * alvoTiro.distancia,
+                   oy + dy * alvoTiro.distancia,
+                   oz + dz * alvoTiro.distancia,
+                   5, 1.2f, 2.5f, 0.35f);
+        }
     }
 }
 
@@ -4828,8 +5035,8 @@ void teclado(unsigned char tecla, int x, int y)
             tituloSujo = 1;
             break;
         case 'r':
-            if (tiposItens[itemSelecionado] == PISTOLA)
-                iniciaRecargaPistola();
+        case 'R':
+            iniciaRecargaArmaAtual();
             break;
         case 9:   alternaCaptura(); break;  /* 9 é o código da tecla Tab */
         case 'p':
@@ -5006,16 +5213,10 @@ void alternaCaptura(void)
    quebra, ataca ou coloca (ver cliqueEdicao). */
 void cliqueMouse(int botao, int estado, int x, int y)
 {
-    if (estado != GLUT_DOWN) return;
+    if (botao == GLUT_LEFT_BUTTON)
+        botaoEsquerdoSegurado = (estado == GLUT_DOWN);
 
-    if (estadoJogo == ESTADO_SPLASH) {
-        if (botao == GLUT_LEFT_BUTTON) {
-            estadoJogo = ESTADO_MENU_PRINCIPAL;
-            botaoSelecionado = 0;
-            glutPostRedisplay();
-        }
-        return;
-    }
+    if (estado != GLUT_DOWN) return;
 
     if (estadoJogo == ESTADO_MENU_PRINCIPAL ||
         estadoJogo == ESTADO_PAUSADO ||
@@ -5216,19 +5417,21 @@ void atualiza(void)
     atualizaJogo();
 
     {
-        float dtVisual = (dtDoQuadro > 0.0001f) ? dtDoQuadro : 0.016f;
-        if (recarregandoAteMs > 0 && glutGet(GLUT_ELAPSED_TIME) >= recarregandoAteMs) {
-        municaoPistola    = MUNICAO_MAX_PISTOLA;
-        recarregandoAteMs = 0;
+       {
+        int k;
+        int agoraMs = glutGet(GLUT_ELAPSED_TIME);
+        for (k = 0; k < NUM_ARMAS; k++) {
+            if (recarregandoArmas[k] > 0 && agoraMs >= recarregandoArmas[k]) {
+                municaoArmas[k] = CONFIG_ARMAS[k].penteMax;
+                recarregandoArmas[k] = 0;
+            }
         }
-        if (recuoPistola > 0.0f) {
-            recuoPistola -= dtVisual * 7.5f;
-            if (recuoPistola < 0.0f) recuoPistola = 0.0f;
+        if (botaoEsquerdoSegurado && cursorCapturado) {
+            int idxAtual = indiceArmaPorItem(tiposItens[itemSelecionado]);
+            if (idxAtual >= 0 && CONFIG_ARMAS[idxAtual].automatica)
+                atiraArmaAtual();
         }
-        if (claraoPistola > 0.0f) {
-            claraoPistola -= dtVisual;
-            if (claraoPistola < 0.0f) claraoPistola = 0.0f;
-        }
+       }
     }
 
     if (recuoPistola > 0.0f) {
@@ -5667,52 +5870,54 @@ static void desenhaBarraItens(void)
                   i == itemSelecionado ? 0.20f : 0.35f);
         retangulo(x - 2.0f, y0 + 10.0f, x + lado + 2.0f, y0 + lado + 14.0f);
 
-        /* 2. Icone 3D + contador no canto inferior direito */
-        if (tiposItens[i] == PISTOLA) {
-            glDisable(GL_TEXTURE_2D);
-            glPushMatrix();
-            glTranslatef(x + lado * 0.56f, y0 + 12.0f + lado * 0.52f, 0.0f);
-            glRotatef(22.0f, 1.0f, 0.0f, 0.0f);
-            glRotatef(-48.0f, 0.0f, 1.0f, 0.0f);
-            glScalef(lado * 2.3f, lado * 2.3f, lado * 2.3f);
-            desenhaModeloPistola3D();
-            glPopMatrix();
+       /* 2. Icone 3D + contador no canto inferior direito */
+            int idxArma = indiceArmaPorItem(tiposItens[i]);
+            if (idxArma >= 0) {
+                glDisable(GL_TEXTURE_2D);
+                glPushMatrix();
+                glTranslatef(x + lado * 0.56f, y0 + 12.0f + lado * 0.52f, 0.0f);
+                glRotatef(22.0f, 1.0f, 0.0f, 0.0f);
+                glRotatef(-48.0f, 0.0f, 1.0f, 0.0f);
+                glScalef(lado * 2.1f, lado * 2.1f, lado * 2.1f);
+                desenhaModeloArma3D(tiposItens[i]);
+                glPopMatrix();
 
-            glDisable(GL_TEXTURE_2D);
-            {
-                char balas[16];
-                int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoAteMs);
-                sprintf(balas, "%d/**", municaoPistola);
-                float textoX = x + lado - larguraTexto(FONTE, balas) - 3.0f;
-                float textoY = y0 + 15.0f;
-
-                /* Sombra preta deslocada para destacar o texto */
-                glColor3f(0.0f, 0.0f, 0.0f);
-                escreve(FONTE, textoX + 1.0f, textoY - 1.0f, balas);
-
-                /* Vermelho quando zerar ou estiver recarregando; branco caso contrario */
-                if (municaoPistola == 0 || recarregando)
-                    glColor3f(1.0f, 0.25f, 0.20f);
-                else
+                glDisable(GL_TEXTURE_2D);
+                {
+                    char balas[16];
+                    int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoArmas[idxArma]);
+                    sprintf(balas, "%d/**", municaoArmas[idxArma]);
+                    float textoX = x + lado - larguraTexto(FONTE, balas) - 3.0f;
+                    float textoY = y0 + 15.0f;
+                    glColor3f(0.0f, 0.0f, 0.0f);
+                    escreve(FONTE, textoX + 1.0f, textoY - 1.0f, balas);
+                    if (municaoArmas[idxArma] == 0 || recarregando)
+                        glColor3f(1.0f, 0.25f, 0.20f);
+                    else
+                        glColor3f(1.0f, 1.0f, 1.0f);
+                    escreve(FONTE, textoX, textoY, balas);
+                }
+            } else if (tiposItens[i] == LANTERNA) {
+                /* Icone provisorio da lanterna ate implementarmos o modelo 3D e luz na proxima etapa */
+                glDisable(GL_TEXTURE_2D);
+                glColor3f(0.95f, 0.85f, 0.25f);
+                retangulo(x + lado * 0.32f, y0 + 12.0f + lado * 0.32f,
+                          x + lado * 0.68f, y0 + 12.0f + lado * 0.68f);
+            } else {
+                desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
+                glDisable(GL_TEXTURE_2D);
+                {
+                    char quantidade[16];
+                    sprintf(quantidade, "%d", contagem[tiposItens[i]]);
+                    float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
+                    float textoY = y0 + 15.0f;
+                    glColor3f(0.0f, 0.0f, 0.0f);
+                    escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
                     glColor3f(1.0f, 1.0f, 1.0f);
-                escreve(FONTE, textoX, textoY, balas);
-            }
-        } else {
-            desenhaIconeBloco3D(tiposItens[i], x, y0 + 12.0f, lado);
-            glDisable(GL_TEXTURE_2D);
-            {
-                char quantidade[16];
-                sprintf(quantidade, "%d", contagem[tiposItens[i]]);
-                float textoX = x + lado - larguraTexto(FONTE, quantidade) - 3.0f;
-                float textoY = y0 + 15.0f;
-                /* sombra preta deslocada para destacar o numero */
-                glColor3f(0.0f, 0.0f, 0.0f);
-                escreve(FONTE, textoX + 1.0f, textoY - 1.0f, quantidade);
-                glColor3f(1.0f, 1.0f, 1.0f);
-                escreve(FONTE, textoX, textoY, quantidade);
+                    escreve(FONTE, textoX, textoY, quantidade);
+                }
             }
         }
-    }
 }
 /* ------------------------------------------------------------------ */
 /* Corações da vida, como no Minecraft: dez corações logo acima da    */
@@ -6190,19 +6395,20 @@ void desenha(void)
             desenhaInimigo(&inimigos[i]);
         if (modoCamera == TERCEIRA_PESSOA) {
             desenhaJogador();
-        } else if (tiposItens[itemSelecionado] == PISTOLA) {
-            int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoAteMs);
-            float anguloRecarga = recarregando ? -32.0f : 0.0f;
+        } else if (indiceArmaPorItem(tiposItens[itemSelecionado]) >= 0) {
+            int idxArma = indiceArmaPorItem(tiposItens[itemSelecionado]);
+            int recarregando = (glutGet(GLUT_ELAPSED_TIME) < recarregandoArmas[idxArma]);
+            float anguloRecarga  = recarregando ? -32.0f : 0.0f;
             float descidaRecarga = recarregando ? -0.07f : 0.0f;
 
             glDisable(GL_TEXTURE_2D);
             glPushMatrix();
             glLoadIdentity();
             glTranslatef(0.24f, -0.22f + recuoPistola * 0.03f + descidaRecarga,
-                         -0.45f + recuoPistola * 0.08f);
+                 -0.45f + recuoPistola * 0.08f);
             glRotatef(recuoPistola * 15.0f + anguloRecarga, 1.0f, 0.0f, 0.0f);
             glRotatef(6.0f, 0.0f, 1.0f, 0.0f);
-            desenhaModeloPistola3D();
+            desenhaModeloArma3D(tiposItens[itemSelecionado]);
             glPopMatrix();
         }
         s11_draw_opacas();                  /* fragmentos, antes da transparência */
