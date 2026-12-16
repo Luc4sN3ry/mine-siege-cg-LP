@@ -275,11 +275,11 @@ typedef struct {
 
 static const ConfigArma CONFIG_ARMAS[NUM_ARMAS] = {
     /* tipoItem,   dano, alcance, cooldownMs, penteMax, recargaMs, proj, spread, auto, som */
-    { PISTOLA,        2,   38.0f,        120,       15,       900,    1, 0.000f,    0, "sons/tiro_pistola.wav"    },
-    { MP7,            2,   28.0f,         65,       30,      1100,    1, 0.028f,    1, "sons/tiro_mp7.wav"        },
-    { ESPINGARDA,     2,   14.0f,        650,        6,      1400,    5, 0.085f,    0, "sons/tiro_espingarda.wav" },
-    { FUZIL,          4,   48.0f,        160,       25,      1300,    1, 0.014f,    1, "sons/tiro_fuzil.wav"      },
-    { SNIPER,        10,   90.0f,       1100,        5,      1600,    1, 0.000f,    0, "sons/tiro_sniper.wav"     }
+    { PISTOLA,        2,   38.0f,        120,       15,       900,    1, 0.000f,    0, "sons/DisparoPistola.mp3"  },
+    { MP7,            2,   28.0f,         65,       30,      1100,    1, 0.028f,    1, "sons/DisparoSmg.mp3"      },
+    { ESPINGARDA,     2,   14.0f,        650,        6,      1400,    5, 0.085f,    0, "sons/DisparoShotgun.mp3"  },
+    { FUZIL,          4,   48.0f,        160,       25,      1300,    1, 0.014f,    1, "sons/DisparoFuzil.mp3"    },
+    { SNIPER,        10,   90.0f,       1100,        5,      1600,    1, 0.000f,    0, "sons/DisparoSniper.mp3"   }
 };
 
 /* Em que passada de desenho cada tipo entra (ver desenhaOpacos):
@@ -591,6 +591,13 @@ static void desenhaFogo(void);
 
 /* Semana 11: áudio e partículas (ver ÁUDIO E PARTÍCULAS) */
 #define S11_CAPACIDADE 768          /* partículas vivas ao mesmo tempo */
+#define S11_FRAGMENTO 0
+#define S11_FUMACA    1
+#define S11_FAISCA    2
+#define S11_RESPINGO  3
+#define S11_POEIRA    4
+
+static void emitir(int tipo, float x, float y, float z, int n, float r, float g, float b);
 int  s11_init(void);
 void s11_shutdown(void);
 void s11_audio_pause(void);
@@ -612,6 +619,7 @@ void s11_dano_jogador(int fatal);
 void s11_splash(float x, float y, float z);
 void s11_land(float x, float y, float z, int blocoPes);
 /* billboard: geometria dos itens da semana 8, também usada pelas partículas */
+static void tocarOpcional(const char *arq, const char *fallback);
 void desenhaBillboard(float meiaLargura, float base, float topo,
                       int texturizado, float s0, float t0, float lado);
 
@@ -726,17 +734,34 @@ void atualizaItens(float dt);
 void desenhaItens(void);
 
 /*
- * Semana 9. Inimigos: estrutura, atualização, desenho e combate.
+ * Inimigos: Um novo mob explosivo e um voador que atira 
  */
+#define INIMIGO_ZUMBI     0
+#define INIMIGO_EXPLOSIVO 1
+#define INIMIGO_VOADOR    2
+
 typedef struct {
-    float x, y, z;                  /* pés, centro da caixa */
-    float vy;                       /* velocidade vertical */
-    float kx, kz;                   /* velocidade do recuo, decai sozinha */
-    float yaw;                      /* orientação, como a da câmera */
-    float fase, amplitude;          /* animação das pernas */
-    float ferido;                   /* s restantes de vermelho */
+    float x, y, z;          /* pés, centro da caixa */
+    float vy;               /* velocidade vertical */
+    float kx, kz;           /* velocidade do recuo, decai sozinha */
+    float yaw;              /* orientação, como a da câmera */
+    float fase, amplitude;  /* animação das pernas / asas */
+    float ferido;           /* s restantes de vermelho */
     int   vida;
+    int   tipo;             /* 0 = Zumbi, 1 = Explosivo, 2 = Voador */
+    float pavio;            /* contagem regressiva da explosao (s) */
+    float cooldownTiro;     /* tempo restante para o proximo disparo (s) */
 } Inimigo;
+
+#define MAX_PROJETEIS_INIMIGO 24
+typedef struct {
+    float x, y, z;
+    float vx, vy, vz;
+    float vida;
+    int   ativo;
+} ProjetilInimigo;
+
+static ProjetilInimigo projeteisInimigos[MAX_PROJETEIS_INIMIGO];
 
 extern Inimigo inimigos[MAX_INIMIGOS];
 extern int     numInimigos;
@@ -794,7 +819,8 @@ typedef enum {
     ESTADO_MENU_PRINCIPAL,
     ESTADO_JOGANDO,
     ESTADO_PAUSADO,
-    ESTADO_INSTRUCOES
+    ESTADO_INSTRUCOES,
+    ESTADO_MORTO
 } EstadoJogo;
 
 extern EstadoJogo estadoJogo;
@@ -804,6 +830,7 @@ extern float tempoSplash;
 void iniciaInterface(void);
 void terminaInterface(void);
 void abreMenu(void);
+void abreTelaMorte(void);
 void fechaMenu(void);
 void alternaMenu(void);
 void desenhaInterface(void);
@@ -4056,39 +4083,154 @@ int raioContraCaixa(float ox, float oy, float oz, float dx, float dy, float dz,
 /* Criação e remoção. A remoção troca o inimigo pelo último do vetor. */
 /* ------------------------------------------------------------------ */
 
-int criaInimigo(float x, float y, float z)
+static void criaProjetilInimigo(float x, float y, float z, float dx, float dy, float dz)
+{
+    int i;
+    float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (len < 0.001f) return;
+    dx /= len; dy /= len; dz /= len;
+
+    for (i = 0; i < MAX_PROJETEIS_INIMIGO; i++) {
+        if (!projeteisInimigos[i].ativo) {
+            projeteisInimigos[i].ativo = 1;
+            projeteisInimigos[i].x = x;
+            projeteisInimigos[i].y = y;
+            projeteisInimigos[i].z = z;
+            projeteisInimigos[i].vx = dx * 13.0f;
+            projeteisInimigos[i].vy = dy * 13.0f;
+            projeteisInimigos[i].vz = dz * 13.0f;
+            projeteisInimigos[i].vida = 4.5f;
+            return;
+        }
+    }
+}
+
+static void explodeArea(float cx, float cy, float cz, float raio, int danoMax)
+{
+    int bx, by, bz;
+    int rInt = (int)ceilf(raio);
+    float dx = jogadorX - cx;
+    float dy = (jogadorY + 0.9f) - cy;
+    float dz = jogadorZ - cz;
+    float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+
+    emitir(S11_FAISCA, cx, cy, cz, 28, 3.5f, 7.0f, 0.7f);
+    emitir(S11_FUMACA, cx, cy, cz, 18, 1.5f, 3.5f, 1.1f);
+    tocarOpcional("sons/ExplosaoCreeper.mp3", "sons/quebrar_pedra.wav");
+
+    for (bx = (int)floorf(cx) - rInt; bx <= (int)floorf(cx) + rInt; bx++) {
+        for (by = (int)floorf(cy) - rInt; by <= (int)floorf(cy) + rInt; by++) {
+            for (bz = (int)floorf(cz) - rInt; bz <= (int)floorf(cz) + rInt; bz++) {
+                float ddx = (bx + 0.5f) - cx;
+                float ddy = (by + 0.5f) - cy;
+                float ddz = (bz + 0.5f) - cz;
+                if (by > 0 && (ddx * ddx + ddy * ddy + ddz * ddz) <= raio * raio) {
+                    int t = blocoNoMundo(bx, by, bz);
+                    if (t != VAZIO && t != AGUA && t != LAVA) {
+                        colocaBloco(VAZIO, bx, by, bz);
+                    }
+                }
+            }
+        }
+    }
+
+    if (dist < raio + 1.5f && invulnerabilidade <= 0.0f) {
+        int dano = (int)ceilf(danoMax * (1.0f - dist / (raio + 1.5f)));
+        if (dano < 1) dano = 1;
+        vidaJogador -= dano;
+        invulnerabilidade = INVULNERAVEL_TEMPO;
+        velocidadeY = 7.5f;
+        tituloSujo = 1;
+        s11_dano_jogador(vidaJogador <= 0);
+        if (vidaJogador <= 0) {
+            abreTelaMorte();
+        }
+    }
+}
+
+static void atualizaProjeteisInimigos(float dt)
+{
+    int i;
+    for (i = 0; i < MAX_PROJETEIS_INIMIGO; i++) {
+        ProjetilInimigo *p = &projeteisInimigos[i];
+        int bx, by, bz;
+        if (!p->ativo) continue;
+
+        p->x += p->vx * dt;
+        p->y += p->vy * dt;
+        p->z += p->vz * dt;
+        p->vida -= dt;
+
+        emitir(S11_FAISCA, p->x, p->y, p->z, 1, 0.2f, 0.6f, 0.2f);
+
+        if (p->vida <= 0.0f) {
+            p->ativo = 0;
+            continue;
+        }
+
+        if (fabsf(p->x - jogadorX) < 0.55f &&
+            fabsf(p->z - jogadorZ) < 0.55f &&
+            p->y >= jogadorY && p->y <= jogadorY + ALTURA_JOGADOR) {
+            p->ativo = 0;
+            tocarOpcional("sons/ImpactoAtirador.mp3", "sons/quebrar_pedra.wav");
+            explodeArea(p->x, p->y, p->z, 1.8f, 3);
+            continue;
+        }
+
+        bx = (int)floorf(p->x);
+        by = (int)floorf(p->y);
+        bz = (int)floorf(p->z);
+        if (blocoNoMundo(bx, by, bz) != VAZIO && blocoNoMundo(bx, by, bz) != AGUA) {
+            p->ativo = 0;
+            tocarOpcional("sons/ImpactoAtirador.mp3", "sons/quebrar_pedra.wav");
+            explodeArea(p->x, p->y, p->z, 1.8f, 2);
+        }
+    }
+}
+
+static void desenhaProjeteisInimigos(void)
+{
+    int i;
+    for (i = 0; i < MAX_PROJETEIS_INIMIGO; i++) {
+        ProjetilInimigo *p = &projeteisInimigos[i];
+        if (!p->ativo) continue;
+        glPushMatrix();
+        glTranslatef(p->x, p->y, p->z);
+        glColor3f(1.0f, 0.35f, 0.05f);
+        caixa(ZUMBI_DANO, -0.18f, -0.18f, -0.18f, 0.36f, 0.36f, 0.36f);
+        glPopMatrix();
+    }
+}
+
+int criaInimigoTipo(float x, float y, float z, int tipo)
 {
     Inimigo *e;
 
     if (numInimigos >= MAX_INIMIGOS) return 0;
     e = &inimigos[numInimigos++];
-    e->x = x;  e->y = y;  e->z = z;
-    e->vy = 0.0f;  e->kx = 0.0f;  e->kz = 0.0f;
+    e->x = x;
+    e->y = (tipo == INIMIGO_VOADOR) ? (y + 6.5f) : y;
+    e->z = z;
+    e->vy = 0.0f; e->kx = 0.0f; e->kz = 0.0f;
     e->yaw = 0.0f;
-    e->fase = 0.0f;  e->amplitude = 0.0f;
+    e->fase = 0.0f; e->amplitude = 0.0f;
     e->ferido = 0.0f;
-    e->vida = VIDA_INIMIGO;
+    e->tipo = tipo;
+    e->vida = (tipo == INIMIGO_ZUMBI) ? VIDA_INIMIGO : 8;
+    e->pavio = 0.0f;
+    e->cooldownTiro = 1.8f;
     return 1;
+}
+
+int criaInimigo(float x, float y, float z)
+{
+    return criaInimigoTipo(x, y, z, INIMIGO_ZUMBI);
 }
 
 static void removeInimigo(int i)
 {
     inimigos[i] = inimigos[--numInimigos];
 }
-
-/* ------------------------------------------------------------------ */
-/* Atualização de um inimigo, com o tempo de quadro dt:               */
-/*   perseguição  vetor horizontal até o jogador, normalizado, vezes  */
-/*                velocidade e dt; para a PARADA_INIMIGO do jogador   */
-/*   orientação   yaw = atan2(dx, -dz): o inverso de direcaoDoOlhar,  */
-/*                que dá (sen yaw, -cos yaw) para o yaw da câmera     */
-/*   física       gravidade e colisão eixo a eixo, como o personagem; */
-/*                bloqueado na horizontal e apoiado, ele pula (sobe   */
-/*                degraus)                                            */
-/*   recuo        velocidade extra horizontal que decai rápido        */
-/*   animação     como a do personagem: a fase avança com a distância */
-/*                andada e a amplitude cai a zero quando ele para     */
-/* ------------------------------------------------------------------ */
 
 void atualizaInimigo(Inimigo *e, float dt)
 {
@@ -4101,14 +4243,72 @@ void atualizaInimigo(Inimigo *e, float dt)
 
     if (distancia > 0.001f)
         e->yaw = atan2f(dx, -dz) * 180.0f / PI;
+
+    /* --- COMPORTAMENTO DO INIMIGO VOADOR ATIRADOR --- */
+    if (e->tipo == INIMIGO_VOADOR) {
+        int chao = topoDaColuna((int)floorf(e->x), (int)floorf(e->z));
+        float alturaAlvo = (chao >= 0 ? (float)chao : (float)ALTURA_BASE) + 6.5f + sinf(e->fase) * 0.6f;
+
+        if (distancia > 11.0f) {
+            mx = dx / distancia;
+            mz = dz / distancia;
+        } else if (distancia < 6.0f && distancia > 0.001f) {
+            mx = -dx / distancia * 0.6f;
+            mz = -dz / distancia * 0.6f;
+        }
+
+        e->x += (mx * VELOCIDADE_INIMIGO * 0.9f + e->kx) * dt;
+        e->z += (mz * VELOCIDADE_INIMIGO * 0.9f + e->kz) * dt;
+        e->y += (alturaAlvo - e->y) * fminf(1.0f, 2.5f * dt);
+        e->kx -= e->kx * fminf(1.0f, 8.0f * dt);
+        e->kz -= e->kz * fminf(1.0f, 8.0f * dt);
+        e->fase += 3.5f * dt;
+        e->amplitude = 1.0f;
+
+        e->cooldownTiro -= dt;
+        if (e->cooldownTiro <= 0.0f && distancia < 38.0f) {
+            e->cooldownTiro = 2.6f;
+            tocarOpcional("sons/DisparoAtirador.mp3", "sons/pular.wav");
+            criaProjetilInimigo(e->x, e->y + 0.6f, e->z,
+                                jogadorX - e->x, (jogadorY + 1.0f) - (e->y + 0.6f), jogadorZ - e->z);
+        }
+
+        if (e->ferido > 0.0f) e->ferido -= dt;
+        return;
+    }
+
+    /* --- COMPORTAMENTO DO INIMIGO EXPLOSIVO (CREEPER) --- */
+    if (e->tipo == INIMIGO_EXPLOSIVO) {
+        if (distancia < 3.2f) {
+            if (e->pavio <= 0.0f) {
+                tocarOpcional("sons/IgnicaoCreeper.mp3", "sons/atingir.wav");
+            }
+            e->pavio += dt;
+            emitir(S11_FUMACA, e->x, e->y + 1.5f, e->z, 1, 0.3f, 0.8f, 0.25f);
+            if (e->pavio >= 1.4f) {
+                e->vida = -999;
+                explodeArea(e->x, e->y + 0.8f, e->z, 3.4f, 6);
+                return;
+            }
+        } else if (e->pavio > 0.0f) {
+            e->pavio -= dt * 1.5f;
+            if (e->pavio < 0.0f) e->pavio = 0.0f;
+        }
+    }
+
+    /* --- MOVIMENTACAO TERRESTRE (ZUMBI E EXPLOSIVO) --- */
+    float multVel = (e->tipo == INIMIGO_EXPLOSIVO) ? 1.25f : 1.0f;
+    if (e->tipo == INIMIGO_EXPLOSIVO && e->pavio > 0.35f)
+        multVel = 0.15f;
+
     if (distancia > PARADA_INIMIGO) {
-        mx = dx / distancia;                /* direção unitária no chão */
+        mx = dx / distancia;
         mz = dz / distancia;
     }
 
-    vx = mx * VELOCIDADE_INIMIGO + e->kx;
-    vz = mz * VELOCIDADE_INIMIGO + e->kz;
-    e->kx -= e->kx * fminf(1.0f, 8.0f * dt);    /* o recuo se esgota */
+    vx = mx * VELOCIDADE_INIMIGO * multVel + e->kx;
+    vz = mz * VELOCIDADE_INIMIGO * multVel + e->kz;
+    e->kx -= e->kx * fminf(1.0f, 8.0f * dt);
     e->kz -= e->kz * fminf(1.0f, 8.0f * dt);
 
     e->vy -= GRAVIDADE * dt;
@@ -4118,7 +4318,7 @@ void atualizaInimigo(Inimigo *e, float dt)
                   vx * dt, e->vy * dt, vz * dt);
     if (b & (BLOQ_BAIXO | BLOQ_CIMA)) e->vy = 0.0f;
     if ((b & BLOQ_BAIXO) && (b & (BLOQ_X | BLOQ_Z)) && (mx != 0.0f || mz != 0.0f))
-        e->vy = VELOCIDADE_PULO;            /* um bloco na frente: pula */
+        e->vy = VELOCIDADE_PULO;
 
     andou = sqrtf((e->x - antesX) * (e->x - antesX) +
                   (e->z - antesZ) * (e->z - antesZ));
@@ -4130,7 +4330,6 @@ void atualizaInimigo(Inimigo *e, float dt)
 
     if (e->ferido > 0.0f) e->ferido -= dt;
 }
-
 /* ------------------------------------------------------------------ */
 /* Surgimento: sobre um bloco sólido de chão (nem água, nem folha, nem */
 /* vidro, nem nuvem) onde a caixa do inimigo caiba, a pelo menos      */
@@ -4188,7 +4387,11 @@ static void surgeEDesaparece(float dt)
         if (dx * dx + dz * dz < DISTANCIA_SPAWN * DISTANCIA_SPAWN) continue;
         y = chaoParaSurgir(x, z);
         if (y < 0) continue;
-        criaInimigo(x + 0.5f, (float)y, z + 0.5f);
+        int sorteio = rand() % 100;
+         int tipoMob = INIMIGO_ZUMBI;
+         if (sorteio < 25)      tipoMob = INIMIGO_EXPLOSIVO;
+         else if (sorteio < 45) tipoMob = INIMIGO_VOADOR;
+         criaInimigoTipo(x + 0.5f, (float)y, z + 0.5f, tipoMob);
         return;
     }
 }
@@ -4221,7 +4424,12 @@ void atualizaInimigos(float dt)
         Inimigo *e = &inimigos[i];
 
         atualizaInimigo(e, dt);
-
+        
+        if (e->vida <= 0) {
+         removeInimigo(i);
+         i--;
+         continue;
+        }
         if (invulnerabilidade <= 0.0f &&
             fabsf(e->x - jogadorX) < LARGURA_INIMIGO / 2.0f + LARGURA_JOGADOR / 2.0f &&
             fabsf(e->z - jogadorZ) < LARGURA_INIMIGO / 2.0f + LARGURA_JOGADOR / 2.0f &&
@@ -4231,11 +4439,14 @@ void atualizaInimigos(float dt)
             tituloSujo = 1;
             s11_dano_jogador(vidaJogador <= 0); /* um som por dano efetivo */
             if (vidaJogador <= 0) {
-                reapareceJogador();
+                abreTelaMorte();
                 return;                     /* o vetor foi esvaziado */
             }
         }
     }
+
+    atualizaProjeteisInimigos(dt);
+
 }
 
 /* Golpe do jogador: tira vida e empurra o inimigo para longe do jogador,
@@ -4279,33 +4490,57 @@ void atacaInimigo(int i)
 
 void desenhaInimigo(const Inimigo *e)
 {
-    int pele   = e->ferido > 0.0f ? ZUMBI_DANO : ZUMBI_PELE;
-    int camisa = e->ferido > 0.0f ? ZUMBI_DANO : ZUMBI_CAMISA;
-    int calca  = e->ferido > 0.0f ? ZUMBI_DANO : ZUMBI_CALCA;
+    int ferido = (e->ferido > 0.0f);
     float quadril = COMPRIMENTO_MEMBRO;
     float ombro   = 2.0f * COMPRIMENTO_MEMBRO;
     float angulo  = BALANCO_MAXIMO * e->amplitude * sinf(e->fase);
 
     glPushMatrix();
     glTranslatef(e->x, e->y, e->z);
-    glRotatef(-e->yaw, 0.0f, 1.0f, 0.0f);   /* frente do inimigo = -z local */
+    glRotatef(-e->yaw, 0.0f, 1.0f, 0.0f);
 
-    membro(-0.1f, quadril,  angulo, 0.18f, calca, calca, 0.1f);
-    membro( 0.1f, quadril, -angulo, 0.18f, calca, calca, 0.1f);
+    if (e->tipo == INIMIGO_EXPLOSIVO) {
+        int piscaBranco = (e->pavio > 0.0f) && (((int)(e->pavio * 14.0f)) % 2 == 1);
+        int corCorpo = ferido ? ZUMBI_DANO : (piscaBranco ? NEVE : FOLHA);
+        float escala = 1.0f + e->pavio * 0.22f;
 
-    caixa(camisa, -0.2f, quadril, -0.1f, 0.4f, COMPRIMENTO_MEMBRO, 0.2f);
+        glScalef(escala, escala, escala);
+        membro(-0.12f, 0.45f,  angulo, 0.16f, corCorpo, corCorpo, 0.08f);
+        membro( 0.12f, 0.45f, -angulo, 0.16f, corCorpo, corCorpo, 0.08f);
+        caixa(corCorpo, -0.18f, 0.45f, -0.12f, 0.36f, 0.90f, 0.24f);
+        caixa(corCorpo, -0.20f, 1.35f, -0.20f, 0.40f, 0.40f, 0.40f);
+        caixa(OLHO, -0.13f, 1.55f, -0.205f, 0.09f, 0.09f, 0.01f);
+        caixa(OLHO,  0.04f, 1.55f, -0.205f, 0.09f, 0.09f, 0.01f);
+        caixa(OLHO, -0.07f, 1.42f, -0.205f, 0.14f, 0.09f, 0.01f);
+    } else if (e->tipo == INIMIGO_VOADOR) {
+        int corCorpo = ferido ? ZUMBI_DANO : NUVEM;
+        float bateAsa = 35.0f * sinf(e->fase * 2.2f);
 
-    /* braços para a frente (90 graus), balançando um pouco */
-    membro(-0.26f, ombro, 90.0f + 0.3f * angulo, 0.12f, camisa, pele, 0.3f);
-    membro( 0.26f, ombro, 90.0f - 0.3f * angulo, 0.12f, camisa, pele, 0.3f);
+        caixa(corCorpo, -0.35f, 0.40f, -0.35f, 0.70f, 0.70f, 0.70f);
+        caixa(ZUMBI_DANO, -0.22f, 0.72f, -0.355f, 0.14f, 0.10f, 0.01f);
+        caixa(ZUMBI_DANO,  0.08f, 0.72f, -0.355f, 0.14f, 0.10f, 0.01f);
+        membro(-0.42f, 0.85f,  bateAsa, 0.55f, corCorpo, corCorpo, 0.06f);
+        membro( 0.42f, 0.85f, -bateAsa, 0.55f, corCorpo, corCorpo, 0.06f);
+        membro(-0.18f, 0.40f,  angulo * 0.5f, 0.10f, corCorpo, corCorpo, 0.08f);
+        membro( 0.00f, 0.40f, -angulo * 0.5f, 0.10f, corCorpo, corCorpo, 0.08f);
+        membro( 0.18f, 0.40f,  angulo * 0.5f, 0.10f, corCorpo, corCorpo, 0.08f);
+    } else {
+        int pele   = ferido ? ZUMBI_DANO : ZUMBI_PELE;
+        int camisa = ferido ? ZUMBI_DANO : ZUMBI_CAMISA;
+        int calca  = ferido ? ZUMBI_DANO : ZUMBI_CALCA;
 
-    caixa(pele, -0.2f, ombro, -0.2f, 0.4f, 0.4f, 0.4f);
-    caixa(OLHO, -0.13f, ombro + 0.2f, -0.205f, 0.1f, 0.06f, 0.01f);
-    caixa(OLHO,  0.03f, ombro + 0.2f, -0.205f, 0.1f, 0.06f, 0.01f);
+        membro(-0.1f, quadril,  angulo, 0.18f, calca, calca, 0.1f);
+        membro( 0.1f, quadril, -angulo, 0.18f, calca, calca, 0.1f);
+        caixa(camisa, -0.2f, quadril, -0.1f, 0.4f, COMPRIMENTO_MEMBRO, 0.2f);
+        membro(-0.26f, ombro, 90.0f + 0.3f * angulo, 0.12f, camisa, pele, 0.3f);
+        membro( 0.26f, ombro, 90.0f - 0.3f * angulo, 0.12f, camisa, pele, 0.3f);
+        caixa(pele, -0.2f, ombro, -0.2f, 0.4f, 0.4f, 0.4f);
+        caixa(OLHO, -0.13f, ombro + 0.2f, -0.205f, 0.1f, 0.06f, 0.01f);
+        caixa(OLHO,  0.03f, ombro + 0.2f, -0.205f, 0.1f, 0.06f, 0.01f);
+    }
 
     glPopMatrix();
 }
-
 
 /* ================================================================== */
 /* DIA E NOITE                                                        */
@@ -4356,7 +4591,7 @@ typedef struct {
 
 static S11Particula particulas[S11_CAPACIDADE];
 static ma_engine motorAudio;
-static ma_sound somFogo, somAgua, somDia, somNoite, somMenu;
+static ma_sound somFogo, somAgua, somDia, somNoite, somMenu, somMorte;
 static int audioOK = 0, loopsOK = 0;
 static float passoAntigoX = 0, passoAntigoZ = 0, passosAcumulados = 0;
 static int primeiroPasso = 1, estavaNaAgua = 0;
@@ -4377,6 +4612,19 @@ static void tocar(const char *arq)
     if (audioOK) {
         ma_result r = ma_engine_play_sound(&motorAudio, arq, NULL);
         if (r != MA_SUCCESS) fprintf(stderr, "[Semana11] WAV indisponivel: %s\n", arq);
+    }
+}
+
+static void tocarOpcional(const char *arq, const char *fallback)
+{
+    FILE *f;
+    if (!audioOK) return;
+    f = fopen(arq, "rb");
+    if (f) {
+        fclose(f);
+        ma_engine_play_sound(&motorAudio, arq, NULL);
+    } else if (fallback) {
+        tocar(fallback);
     }
 }
 
@@ -4471,6 +4719,10 @@ int s11_init(void)
         loopsOK |= 16;
         ma_sound_set_volume(&somMenu, 0.75f);
     }
+    if (iniciaLoop(&somMorte, "sons/SomTelaDeMorte.mp3", 0)) {
+        loopsOK |= 32;
+        ma_sound_set_volume(&somMorte, 0.0f);
+    }
     return 1;
 }
 
@@ -4482,6 +4734,7 @@ void s11_shutdown(void)
     if (loopsOK & 4) ma_sound_uninit(&somDia);
     if (loopsOK & 8) ma_sound_uninit(&somNoite);
     if (loopsOK & 16) ma_sound_uninit(&somMenu);
+    if (loopsOK & 32) ma_sound_uninit(&somMorte);
     ma_engine_uninit(&motorAudio);
     audioOK = 0; loopsOK = 0;
 }
@@ -4516,6 +4769,8 @@ static void emitir(int tipo, float x, float y, float z, int n, float r, float g,
                                     q->vy = s11entre(.15f, .5f); q->alpha = .8f; q->vx *= .75f; q->vz *= .75f; }
     }
 }
+
+static void tocarOpcional(const char *arq, const char *fallback);
 
 static int indiceArmaPorItem(int tipoItem)
 {
@@ -4608,6 +4863,7 @@ static void iniciaRecargaArmaAtual(void)
     if (municaoArmas[idx] >= CONFIG_ARMAS[idx].penteMax) return;
     if (agoraMs < recarregandoArmas[idx]) return;
     recarregandoArmas[idx] = agoraMs + CONFIG_ARMAS[idx].recargaMs;
+    tocarOpcional("sons/ReloadArmas.mp3", "sons/coletar.wav");
 }
 
 static void atiraArmaAtual(void)
@@ -4630,6 +4886,8 @@ static void atiraArmaAtual(void)
     municaoArmas[idx]--;
     recuoPistola  = 1.0f;
     claraoPistola = 0.05f;
+
+    tocarOpcional(CONFIG_ARMAS[idx].arquivoSom, "sons/atingir.wav");
 
     if (audioOK) {
         FILE *f = fopen(CONFIG_ARMAS[idx].arquivoSom, "rb");
@@ -4758,7 +5016,7 @@ void s11_hit(float x, float y, float z)
 /* dano recebido: no golpe fatal, só o som de morte */
 void s11_dano_jogador(int fatal)
 {
-    tocar(fatal ? "sons/morte_steve.wav" : "sons/dano_steve.wav");
+    tocar(fatal ? "sons/MorteSteve.mp3" : "sons/dano_steve.wav");
 }
 void s11_splash(float x, float y, float z)
 {
@@ -5022,6 +5280,16 @@ void teclado(unsigned char tecla, int x, int y)
         return;
     }
 
+    if (estadoJogo == ESTADO_MORTO) {
+        if (tolower(tecla) == 'q') exit(0);
+        else if (tecla == 9) botaoSelecionado = (botaoSelecionado + 1) % 2;
+        else if (tecla == 13 || tecla == ' ') {
+            acionaBotaoTela(botaoSelecionado);
+        }
+        glutPostRedisplay();
+        return;
+    }
+
     switch (tolower(tecla)) {               /* evento: para as ações discretas */
         case 27:  abreMenu(); break;        /* ESC: menu de pausa */
         case '1': case '2': case '3': case '4': case '5':
@@ -5220,7 +5488,8 @@ void cliqueMouse(int botao, int estado, int x, int y)
 
     if (estadoJogo == ESTADO_MENU_PRINCIPAL ||
         estadoJogo == ESTADO_PAUSADO ||
-        estadoJogo == ESTADO_INSTRUCOES) {
+        estadoJogo == ESTADO_INSTRUCOES ||
+        estadoJogo == ESTADO_MORTO) {
         if (botao == GLUT_LEFT_BUTTON) {
             int i;
 
@@ -5495,11 +5764,25 @@ void abreMenu(void)
     }
 }
 
+void abreTelaMorte(void)
+{
+    vidaJogador = 0;
+    estadoJogo = ESTADO_MORTO;
+    botaoSelecionado = 0;
+    botaoEsquerdoSegurado = 0;
+    zoomSniperAtivo = 0;
+    liberaCursor();
+    if (audioOK && (loopsOK & 32)) {
+        ma_sound_seek_to_pcm_frame(&somMorte, 0);
+        ma_sound_set_volume(&somMorte, 0.85f);
+    }
+}
 void fechaMenu(void)
 {
     EstadoJogo estadoAnterior = estadoJogo;
     estadoJogo = ESTADO_JOGANDO;
     if (audioOK && (loopsOK & 16)) ma_sound_set_volume(&somMenu, 0.0f);
+    if (audioOK && (loopsOK & 32)) ma_sound_set_volume(&somMorte, 0.0f);
     capturaCursor();
 #if DEMO_UI_PAUSE_CLOCK
     /* O menu principal não deve gerar um arremesso ao iniciar. O defeito
@@ -5698,7 +5981,7 @@ static void desenhaIdentidadeMenuPrincipal(void)
 
 static int numeroBotoesTela(void)
 {
-    if (estadoJogo == ESTADO_MENU_PRINCIPAL) return 2;
+    if (estadoJogo == ESTADO_MENU_PRINCIPAL || estadoJogo == ESTADO_MORTO) return 2;
     if (estadoJogo == ESTADO_PAUSADO) return 3;
     return 0; /* instrucoes: retorno pelo teclado */
 }
@@ -5708,6 +5991,17 @@ static void acionaBotaoTela(int indice)
     if (estadoJogo == ESTADO_MENU_PRINCIPAL) {
         if (indice == 0) fechaMenu();
         else exit(0);
+    } else if (estadoJogo == ESTADO_MORTO) {
+        if (audioOK && (loopsOK & 32)) ma_sound_set_volume(&somMorte, 0.0f);
+        reapareceJogador();
+        if (indice == 0) {
+            fechaMenu(); /* Renasce e volta direto ao jogo */
+        } else {
+            estadoJogo = ESTADO_MENU_PRINCIPAL;
+            botaoSelecionado = 0;
+            liberaCursor();
+            if (audioOK && (loopsOK & 16)) ma_sound_set_volume(&somMenu, 0.75f);
+        }
     } else if (estadoJogo == ESTADO_PAUSADO) {
         if (indice == 0) fechaMenu();
         else if (indice == 1) {
@@ -6056,7 +6350,8 @@ void movimentoInterface(int x, int y)
 {
     if (estadoJogo == ESTADO_MENU_PRINCIPAL ||
         estadoJogo == ESTADO_PAUSADO ||
-        estadoJogo == ESTADO_INSTRUCOES) {
+        estadoJogo == ESTADO_INSTRUCOES || 
+        estadoJogo == ESTADO_MORTO) {
         int i;
         for (i = 0; i < numeroBotoesTela(); i++)
             if (pontoNoBotao(x, y, i)) {
@@ -6210,6 +6505,25 @@ void desenhaInterface(void)
         desenhaBarraItens();
         desenhaCoracoes();
         desenhaInformacoes();
+        return;
+    }
+
+    if (estadoJogo == ESTADO_MORTO) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(0.32f, 0.02f, 0.02f, 0.78f); /* filtro vermelho sangue sobre a cena */
+        retangulo(0, 0, larguraJanela, alturaJanela);
+        glDisable(GL_BLEND);
+
+        glColor3f(0.05f, 0.0f, 0.0f);
+        desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f + 2.0f,
+                                 alturaJanela * 0.68f - 2.0f, "VOCÊ MORREU!");
+        glColor3f(1.0f, 0.22f, 0.22f);
+        desenhaTextoCentralizado(FONTE_TITULO, larguraJanela / 2.0f,
+                                 alturaJanela * 0.68f, "VOCÊ MORREU!");
+
+        desenhaBotao(0, "RENASCER");
+        desenhaBotao(1, "VOLTAR AO MENU");
         return;
     }
 
@@ -6393,6 +6707,7 @@ void desenha(void)
         desenhaItens();
         for (int i = 0; i < numInimigos; i++)
             desenhaInimigo(&inimigos[i]);
+            desenhaProjeteisInimigos();
         if (modoCamera == TERCEIRA_PESSOA) {
             desenhaJogador();
         } else if (indiceArmaPorItem(tiposItens[itemSelecionado]) >= 0) {
