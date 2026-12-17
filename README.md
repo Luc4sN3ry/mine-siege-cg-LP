@@ -77,7 +77,7 @@ antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
 Para usar a Lampada portatil, abra o inventario com `E`, selecione-a para a
 barra rapida e mantenha-a selecionada: o modelo aparece na mao e ilumina o
 entorno enquanto estiver carregada, em primeira e terceira pessoa. Ela nao
-pode ser colocada. A Lanterna e a Tocha sao colocadas no mundo com o botao
+pode ser colocada. A Tocha e colocada no mundo com o botao
 direito e continuam iluminando no local.
 
 ## Arquitetura do projeto
@@ -167,7 +167,7 @@ ou mobilidade.
 | Status | Requisito | O que existe / o que falta |
 |---|---|---|
 | [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
-| [x] | Luz pontual | `GL_LIGHT1` acompanha a lanterna, a tocha ou a lava no mundo; `GL_LIGHT2` ilumina a partir da Lampada portatil selecionada na mao. |
+| [x] | Luz pontual | `GL_LIGHT1` acompanha a tocha ou a lava no mundo; `GL_LIGHT2` ilumina a partir da Lampada portatil selecionada na mao. |
 | [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
 | [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente e usa pedra vermelha irregular propria, distinta do Tijolo. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
 | [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |

@@ -611,6 +611,7 @@ void s11_jump(float x, float y, float z);
 void s11_collect(float x, float y, float z);
 void s11_hit(float x, float y, float z);
 void s11_dano_jogador(int fatal);
+void s11_queima(void);
 void s11_splash(float x, float y, float z);
 void s11_land(float x, float y, float z, int blocoPes);
 /* billboard: geometria dos itens da semana 8, também usada pelas partículas */
@@ -748,7 +749,7 @@ typedef struct {
 
 extern Inimigo inimigos[MAX_INIMIGOS];
 extern int     numInimigos;
-extern int     vidaJogador;
+extern float   vidaJogador;
 extern float   invulnerabilidade;   /* s restantes sem levar dano */
 
 int  raioContraCaixa(float ox, float oy, float oz, float dx, float dy, float dz,
@@ -4263,7 +4264,8 @@ static int tipoColocavel(int tipo)
     return (tipo >= GRAMA && tipo <= NEVE) || tipo == VIDRO ||
            tipo == PLANTA || tipo == FLOR_VERMELHA || tipo == COGUMELO ||
            (tipo >= MADEIRA_TABUA && tipo <= CRISTAL) ||
-           (tipo >= LANTERNA && tipo <= PEDRA_VULCANICA) ||
+           (tipo >= ARBUSTO_SECO && tipo <= LAVA) ||
+           tipo == PEDRA_VULCANICA ||
            tipo == TOCHA;
 }
 
@@ -4443,7 +4445,7 @@ void desenhaItens(void)
 
 Inimigo inimigos[MAX_INIMIGOS];
 int     numInimigos = 0;
-int     vidaJogador = VIDA_JOGADOR;
+float   vidaJogador = VIDA_JOGADOR;
 float   invulnerabilidade = 0.0f;
 
 /* ------------------------------------------------------------------ */
@@ -4645,9 +4647,35 @@ void reapareceJogador(void)
 void atualizaInimigos(float dt)
 {
     int i;
+    int x, y, z, tocandoLava = 0;
 
     surgeEDesaparece(dt);
     if (invulnerabilidade > 0.0f) invulnerabilidade -= dt;
+
+    /* A caixa do jogador sofre dano ao tocar qualquer parte de um bloco
+       de lava. Meio ponto de vida equivale a um quarto de coração. */
+    for (x = (int)floorf(jogadorX - LARGURA_JOGADOR / 2.0f);
+         x <= (int)floorf(jogadorX + LARGURA_JOGADOR / 2.0f) && !tocandoLava; x++)
+        for (z = (int)floorf(jogadorZ - LARGURA_JOGADOR / 2.0f);
+             z <= (int)floorf(jogadorZ + LARGURA_JOGADOR / 2.0f) && !tocandoLava; z++)
+            for (y = (int)floorf(jogadorY - 0.01f);
+                 y <= (int)floorf(jogadorY + ALTURA_JOGADOR); y++)
+                if (blocoNoMundo(x, y, z) == LAVA) {
+                    tocandoLava = 1;
+                    break;
+                }
+
+    if (tocandoLava && invulnerabilidade <= 0.0f) {
+        vidaJogador -= 0.5f;
+        invulnerabilidade = INVULNERAVEL_TEMPO;
+        tituloSujo = 1;
+        s11_dano_jogador(vidaJogador <= 0.0f);
+        s11_queima();
+        if (vidaJogador <= 0.0f) {
+            reapareceJogador();
+            return;
+        }
+    }
 
     for (i = 0; i < numInimigos; i++) {
         Inimigo *e = &inimigos[i];
@@ -4661,8 +4689,8 @@ void atualizaInimigos(float dt)
             vidaJogador -= DANO_CONTATO;
             invulnerabilidade = INVULNERAVEL_TEMPO;
             tituloSujo = 1;
-            s11_dano_jogador(vidaJogador <= 0); /* um som por dano efetivo */
-            if (vidaJogador <= 0) {
+            s11_dano_jogador(vidaJogador <= 0.0f); /* um som por dano efetivo */
+            if (vidaJogador <= 0.0f) {
                 reapareceJogador();
                 return;                     /* o vetor foi esvaziado */
             }
@@ -5010,6 +5038,7 @@ void s11_dano_jogador(int fatal)
 {
     tocar(fatal ? "sons/morte_steve.wav" : "sons/dano_steve.wav");
 }
+void s11_queima(void) { tocar("sons/fogo.wav"); }
 void s11_splash(float x, float y, float z)
 {
     tocarVar("respingo");
@@ -6368,8 +6397,8 @@ static const char *desenhoCoracao[8] = {
 
 #define PIXEL_CORACAO 2.5f          /* tamanho de cada quadradinho, em pixels */
 
-/* cheio: 2, meio: 1, vazio: 0; (x, y) é o canto inferior esquerdo */
-static void desenhaCoracao(float x, float y, int cheio, int pisca)
+/* preenchimento: 0 a 4 quartos de coração; (x, y) é o canto inferior esquerdo */
+static void desenhaCoracao(float x, float y, int preenchimento, int pisca)
 {
     int linha, coluna;
 
@@ -6378,7 +6407,7 @@ static void desenhaCoracao(float x, float y, int cheio, int pisca)
             char c = desenhoCoracao[linha][coluna];
             float px = x + coluna * PIXEL_CORACAO;
             float py = y + (7 - linha) * PIXEL_CORACAO;   /* linha 0 fica em cima */
-            int preenchido = cheio == 2 || (cheio == 1 && coluna <= 4);
+            int preenchido = coluna < preenchimento * 9 / 4;
 
             if (c == '.') continue;
             if (c == 'K') {
@@ -6405,10 +6434,12 @@ static void desenhaCoracoes(void)
     glDisable(GL_TEXTURE_2D);
 
     for (i = 0; i < VIDA_JOGADOR / 2; i++) {
-        int resto = vidaJogador - 2 * i;              /* vida que sobra para este */
-        int cheio = resto >= 2 ? 2 : (resto == 1 ? 1 : 0);
+        float resto = vidaJogador - 2.0f * i;         /* vida que sobra para este */
+        int preenchimento = resto >= 2.0f ? 4 : (int)ceilf(resto * 2.0f);
+        if (preenchimento < 0) preenchimento = 0;
+        if (preenchimento > 4) preenchimento = 4;
         desenhaCoracao(x0 + 4.0f + i * 10.0f * PIXEL_CORACAO,
-                       y0 + altura + 6.0f, cheio, pisca);
+                       y0 + altura + 6.0f, preenchimento, pisca);
     }
 }
 
@@ -6467,7 +6498,7 @@ static void desenhaInformacoes(void)
     char texto[192];
     /* semana 12: a semente e o pedaço do personagem, para acompanhar a
        conversão mundo -> pedaço nas demonstrações */
-    sprintf(texto, "FPS: %d   Vida: %d   %s   Posicao: (%.2f, %.2f, %.2f)"
+    sprintf(texto, "FPS: %d   Vida: %.1f   %s   Posicao: (%.2f, %.2f, %.2f)"
                    "   Pedaco: (%d, %d)   Semente: %u",
             fpsExibido, vidaJogador, ehNoite() ? "Noite" : "Dia",
             jogadorX, jogadorY, jogadorZ,
@@ -6757,7 +6788,7 @@ void atualizaTitulo(int fps)
 
     n = snprintf(titulo, sizeof titulo,
                  "Minecraft | %d FPS | Vida %d | Bloco: %s | %s | Itens:",
-                 fps, vidaJogador,
+                 fps, (int)ceilf(vidaJogador),
                  tiposItens[itemSelecionado] == VAZIO ? "Nenhum" :
                      nomeDoTipo(tiposItens[itemSelecionado]),
                  ehNoite() ? "noite" : "dia");

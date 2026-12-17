@@ -10,10 +10,8 @@ Esta página documenta os tipos de bloco incluídos no commit `6d9ea51` (`feat: 
 | `TIJOLO` | Tijolo | 13 | Bloco opaco com textura de tijolos. |
 | `OBSIDIANA` | Obsidiana | 14 | Bloco opaco; material com brilho especular. |
 | `CRISTAL` | Cristal | 15 | Bloco semitransparente, desenhado na passada translúcida. |
-| `LANTERNA` | Lanterna | 18 | Bloco opaco com textura própria e material destacado. |
 | `ARBUSTO_SECO` | Arbusto seco | 19 | Planta em dois planos cruzados, com recorte transparente. |
 | `LAVA` | Lava | 20 | Bloco opaco com textura própria e material destacado. |
-| `TNT` | TNT | 21 | Bloco opaco com textura própria. |
 | `PEDRA_VULCANICA` | Pedra vulcanica | 22 | Chao vulcanico com textura propria de rocha vermelha irregular, inspirada no Nether. |
 
 ## Atlas
@@ -22,9 +20,9 @@ O atlas mede 128 × 64 pixels e é dividido em 8 colunas por 4 linhas, com célu
 
 ## Uso atual
 
-O chão vulcânico usa a textura rochosa vermelha da célula 22, distinta do Tijolo. A superfície da lava é animada por shader. Lanterna e lâmpada portátil ainda compartilham a textura da célula 18, mas têm usos diferentes: a lanterna é colocada no mundo e ilumina naquele ponto; a lâmpada portátil não é colocável, fica visível na mão e ilumina o jogador enquanto estiver selecionada na barra.
+O chão vulcânico usa a textura rochosa vermelha da célula 22, distinta do Tijolo. A superfície da lava é animada por shader. A lâmpada portátil usa a textura da célula 18, não é colocável, fica visível na mão e ilumina o jogador enquanto estiver selecionada na barra.
 
-Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lanterna e a lava emitem luz no mundo, e a lâmpada portátil ilumina apenas quando carregada.
+Flor Vermelha e Cogumelo são plantas coloridas em planos cruzados, geradas proceduralmente junto da vegetação. O Arbusto Seco também usa planos cruzados no bioma vulcânico. O Cristal é semitransparente; a lava emite luz no mundo, e a lâmpada portátil ilumina apenas quando carregada.
 
 ## Referências no código
 
