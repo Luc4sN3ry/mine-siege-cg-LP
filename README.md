@@ -3,7 +3,7 @@
 Versão autoral de sobrevivência em blocos construída em C, OpenGL, FreeGLUT,
 GLEW, GLSL e Miniaudio. O projeto preserva a base didática das Semanas 1 a 12
 de Computação Gráfica e adiciona uma proposta apocalíptica em estilo 8-bit,
-sobrevivência por ondas e construção tática.
+exploracao, combate e construcao tatica.
 
 **Curso:** Ciência da Computação - UNIFAP  
 **Integrantes:** Lucas Eduardo e Paula  
@@ -55,7 +55,7 @@ sons em `sons/`.
 | `Espaco` | Pular |
 | Botao esquerdo | Quebrar bloco ou atacar |
 | Botao direito | Colocar o bloco selecionado |
-| `1` a `9` ou roda do mouse | Selecionar item |
+| `1` a `9`, `0` ou roda do mouse | Selecionar um dos 10 espacos da barra |
 | `E` | Abrir ou fechar o inventario |
 | `+` / `-` | Aproximar / afastar o campo de visao |
 | `Tab` | Liberar / capturar o cursor |
@@ -69,16 +69,17 @@ sons em `sons/`.
 | `Q` | Sair de um menu |
 
 O personagem comeca com 10 blocos de terra, 10 de madeira em tabuas e 10 de
-pedra vulcanica; colocar um bloco consome uma unidade. Blocos novos coletados
-ocupam os espacos livres da barra rapida; quando ela enche, os tipos mais
-antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
-`1` a `9` e clique em um bloco para coloca-lo na barra.
+pedra vulcanica, alem de cinco armas e uma lanterna tatica na barra. Colocar
+um bloco consome uma unidade. Blocos novos coletados ocupam os espacos livres
+da barra rapida; quando ela enche, os tipos mais antigos ficam no inventario.
+Com o inventario aberto, selecione um espaco com `1` a `9` e clique em um
+bloco para coloca-lo na barra.
 
 Para usar a Lampada portatil, abra o inventario com `E`, selecione-a para a
 barra rapida e mantenha-a selecionada: o modelo aparece na mao e ilumina o
 entorno enquanto estiver carregada, em primeira e terceira pessoa. Ela nao
-pode ser colocada. A Tocha e colocada no mundo com o botao
-direito e continuam iluminando no local.
+pode ser colocada. A Tocha e colocada no mundo com o botao direito e continua
+iluminando no local. A lava causa dano leve por contato e toca um som de fogo.
 
 ## Arquitetura do projeto
 
@@ -107,7 +108,7 @@ por responsabilidades:
 - **Particulas:** fumaca, fragmentos, faiscas, respingos e efeitos planejados
   de brasas e reparo/explosao.
 - **Interface:** splash, menu principal, pausa, instrucoes, barra de itens,
-  minimapa e menus 2D.
+  inventario e menus 2D.
 - **Entrada e loop principal:** callbacks da FreeGLUT, atualizacao por `dt`,
   desenho em buffer duplo e despacho da cena.
 
@@ -126,56 +127,43 @@ por responsabilidades:
 `-- README.md           Documentacao do projeto
 ```
 
-## Especificacao de gameplay
+## Recursos implementados e planejados
 
 ### Identidade visual e narrativa
 
 - Estetica quadrado/pixelada com `GL_NEAREST`, inspirada em DOOM e Minecraft.
 - Splash com logotipos da UNIFAP e de Ciencia da Computacao.
 - Menu principal apocaliptico em vermelho-carmesim e metal escuro.
-- Novos jogos e arquivos `.sav` com nome personalizado ou nome automatico no
-  formato `YYYY-MM-DD_HH-MM-SS.sav`.
-- Vila inicial com casas simples, cercas e itens basicos de loot.
-- Radio tutorial para movimentacao, coleta e combate.
+- Mundo procedural com biomas, dia e noite, coleta, construcao e combate.
+- Menu, instrucoes, pausa, HUD de vida e tela de morte.
 
 ### Modo sobrevivencia
 
-- Durante o dia, o jogador explora, coleta drops e fortifica a base.
-- Durante a noite, hordas progressivas atacam a zona e os blocos.
-- A fortificacao pode usar diferentes materiais com HP proprio.
-- A Picareta remove blocos colocados na area construtivel.
-- O Martelo de Reparo restaura blocos danificados.
-- Armas brancas e escudos sofrem desgaste e podem quebrar.
-- Armas de fogo usam municao finita, exceto a Pistola Glock inicial.
-- O objetivo final e sobreviver a 5 ondas ate o resgate.
+- Zumbis, inimigos explosivos e inimigos voadores que disparam projeteis.
+- O contato com inimigos e a lava causam dano; nao ha dano de queda.
+- Ainda nao ha sistema de ondas, fortificacoes com vida, saves ou condicao de
+  vitoria.
 
 ### Arsenal
 
-**Armas brancas:** Faca Tatica, Espada Medieval, Porrete, Lanca Espartana e
-variacoes tematicas.
-
-**Armas de fogo:** Pistola Glock, Fuzil PARAFAL, Escopeta, Sniper e
-Lanca-Granada. Cada equipamento pode possuir skins, buffers e debuffs.
-
-**Protecao:** armaduras e escudos, incluindo variacoes com maior durabilidade
-ou mobilidade.
-
-**Utilitarios:** Lamparina, Relogio e Mapa/minimapa.
+**Armas de fogo:** Pistola, MP7, Espingarda, Fuzil e Sniper, com municao,
+recarga e cadencia configuradas por arma. A barra tambem inclui uma lanterna
+tática e a lâmpada portátil pode ser escolhida pelo inventário.
 
 ## 10 requisitos obrigatorios
 
 | Status | Requisito | O que existe / o que falta |
 |---|---|---|
-| [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
+| [~] | Novos blocos e materiais | Madeira em tabua, Tijolo, Obsidiana, Cristal e Pedra vulcanica usam o atlas; Basalto e Metal usam cores solidas. TNT e lanterna colocavel nao entram no inventario. |
 | [x] | Luz pontual | `GL_LIGHT1` acompanha a tocha ou a lava no mundo; `GL_LIGHT2` ilumina a partir da Lampada portatil selecionada na mao. |
-| [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
-| [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente e usa pedra vermelha irregular propria, distinta do Tijolo. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
+| [x] | 2 novos inimigos | Inimigos explosivos e voadores que disparam projeteis foram adicionados junto dos zumbis. |
+| [x] | 1 novo bioma | Regioes vulcanicas procedurais usam pedra vermelha, obsidiana e lava. O vulcao de `main` tambem permanece ao sul do inicio. |
 | [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |
-| [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
-| [~] | 2 ferramentas ou armas na mao | A Lampada portatil tem modelo na mao em primeira e terceira pessoa; ferramentas e armas ainda nao aparecem nas maos. |
+| [~] | Vida e dano de queda | HUD, dano por contato e tela de morte estao implementados; a lava tira 5 coracoes por contato. Dano de queda ainda falta. |
+| [~] | 2 ferramentas ou armas na mao | Armas de fogo e Lampada portatil aparecem na visao do jogador; ferramentas corpo a corpo ainda faltam. |
 | [ ] | Condicao de vitoria | Nao ha sistema de cinco ondas nem condicao de vitoria. |
 | [x] | Novo efeito GLSL | A superficie da lava tem ondulacao no vertex shader e brilho pulsante no fragment shader. |
-| [~] | Particulas e sons | Ha faiscas/brasas, poeira, fragmentos e sons de passos, blocos, pulo, dano, coleta e ambiente. Sons de armas, granada, lanca, Vampetas, sirene e rock ainda faltam. |
+| [~] | Particulas e sons | Ha poeira, fragmentos, faiscas e sons de passos, blocos, pulo, dano, coleta, fogo e ambiente. Alguns efeitos sonoros de armas e inimigos ainda usam sons substitutos. |
 
 ## Divisao sugerida
 
