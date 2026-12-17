@@ -56,9 +56,10 @@ sons em `sons/`.
 | Botao esquerdo | Quebrar bloco ou atacar |
 | Botao direito | Colocar o bloco selecionado |
 | `1` a `9` ou roda do mouse | Selecionar item |
+| `E` | Abrir ou fechar o inventario |
 | `+` / `-` | Aproximar / afastar o campo de visao |
 | `Tab` | Liberar / capturar o cursor |
-| `F5` ou `V` | Alternar primeira / terceira pessoa |
+| `F5` ou `V` | Ciclar primeira pessoa / terceira traseira / terceira frontal (Steve de frente) |
 | `P` | Alternar perspectiva / ortografica |
 | `N` / `T` | Avancar para noite / dia |
 | `O` | Alternar luz direcional / lampada pontual |
@@ -66,6 +67,18 @@ sons em `sons/`.
 | `I` | Demonstracao de iluminacao |
 | `ESC` | Abrir / fechar a pausa |
 | `Q` | Sair de um menu |
+
+O personagem comeca com 10 blocos de terra, 10 de madeira em tabuas e 10 de
+pedra vulcanica; colocar um bloco consome uma unidade. Blocos novos coletados
+ocupam os espacos livres da barra rapida; quando ela enche, os tipos mais
+antigos ficam no inventario. Com o inventario aberto, selecione um espaco com
+`1` a `9` e clique em um bloco para coloca-lo na barra.
+
+Para usar a Lampada portatil, abra o inventario com `E`, selecione-a para a
+barra rapida e mantenha-a selecionada: o modelo aparece na mao e ilumina o
+entorno enquanto estiver carregada, em primeira e terceira pessoa. Ela nao
+pode ser colocada. A Tocha e colocada no mundo com o botao
+direito e continuam iluminando no local.
 
 ## Arquitetura do projeto
 
@@ -76,14 +89,18 @@ por responsabilidades:
 - **Carregamento de texturas:** leitura PPM, atlas, filtros, recorte alfa e
   transparencia.
 - **Iluminacao:** luz ambiente, difusa, especular, luz direcional e pontual.
-- **Shaders GLSL:** efeitos especiais, agua, fogo e shader de lava planejado.
+- **Shaders GLSL:** efeitos especiais, agua, fogo e lava com ondulacao e brilho pulsante.
 - **Geracao do mundo:** ruido de valor com oitavas, chunks `16 x 16`,
-  arvores, vegetacao, agua, areia e neve.
+  arvores, vegetacao, agua, areia e neve. Regioes vulcanicas tambem surgem
+  por uma mascara procedural deterministica, com pedra vulcanica de textura
+  rochosa vermelha propria, distinta do Tijolo, alem de lava,
+  obsidiana e arbustos secos.
 - **Geracao dinamica:** os chunks sao criados e descartados ao redor do jogador.
 - **Colisao e camera:** caixa AABB, movimento por tempo de quadro, gravidade,
-  pulo e visual em primeira ou terceira pessoa.
+  pulo e visual em primeira pessoa ou terceira pessoa traseira/frontal.
 - **Selecao e construcao:** percurso da mira, contorno, quebra e colocacao
-  limitada a areas construiveis.
+  limitada a areas construiveis, com barra rapida de itens recentes e
+  inventario para os blocos restantes.
 - **Inimigos e gameplay:** perseguicao, ataques, vida, drops e estados do jogo.
 - **Audio:** eventos sonoros, variantes por tipo de bloco, passos posicionais
   e ambiente por meio de `miniaudio.h`.
@@ -119,7 +136,7 @@ por responsabilidades:
 - Novos jogos e arquivos `.sav` com nome personalizado ou nome automatico no
   formato `YYYY-MM-DD_HH-MM-SS.sav`.
 - Vila inicial com casas simples, cercas e itens basicos de loot.
-- Radio tutorial para movimentacao, coleta, bancada e combate.
+- Radio tutorial para movimentacao, coleta e combate.
 
 ### Modo sobrevivencia
 
@@ -145,29 +162,20 @@ ou mobilidade.
 
 **Utilitarios:** Lamparina, Relogio e Mapa/minimapa.
 
-### Bancadas e criacao
-
-1. **Criacao do jogador:** Mesa de Criacao, Flechas, Espada Medieval e
-   Bloco de Madeira.
-2. **Mesa de Criacao:** adiciona blocos defensivos, escudos, armaduras e Mesa
-   de Reparo.
-3. **Mesa de Reparo:** seleciona armas ou escudos danificados, mostra os
-   materiais necessarios e confirma o reparo.
-
 ## 10 requisitos obrigatorios
 
-| Requisito | Especificacao |
-|---|---|
-| 6 novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana, Cristal transparente, Mesa de Criacao e Mesa de Reparo |
-| Luz pontual | Lanterna e Lampada portatil ativando `GL_LIGHT1` |
-| 2 novos inimigos | Vampetas voadores e Esqueletos Atiradores, alem dos zumbis |
-| 1 novo bioma | Bioma arido/vulcanico, procedural e desbloqueado pelas ondas |
-| 3 novas plantas | Flor Vermelha, Cogumelo e Arbusto Seco em planos cruzados |
-| Vida e dano de queda | Barra visual de HP, coracoes e estado de morte/renascimento |
-| 2 ferramentas ou armas na mao | Modelos 3D em primeira e terceira pessoa |
-| Condicao de vitoria | Sobreviver a 5 Ondas de Horda |
-| Novo efeito GLSL | Lava com ondulacao no Vertex Shader e brilho pulsante no Fragment Shader |
-| Particulas e sons | Brasas, faiscas e sons de armas, granada, lanca, Vampetas, sirene e rock |
+| Status | Requisito | O que existe / o que falta |
+|---|---|---|
+| [~] | Novos blocos no atlas | Madeira em tabua, Tijolo, Obsidiana e Cristal transparente estao disponiveis. Mesas de criacao e reparo foram removidas. |
+| [x] | Luz pontual | `GL_LIGHT1` acompanha a tocha ou a lava no mundo; `GL_LIGHT2` ilumina a partir da Lampada portatil selecionada na mao. |
+| [ ] | 2 novos inimigos | O jogo tem zumbis; Vampetas voadores e Esqueletos Atiradores ainda nao foram implementados. |
+| [~] | 1 novo bioma | O bioma arido/vulcanico e gerado proceduralmente pela semente e usa pedra vermelha irregular propria, distinta do Tijolo. Desbloqueio por ondas depende do sistema de hordas, que ainda nao existe. |
+| [x] | 3 novas plantas | Flor Vermelha e Cogumelo têm tipos e modelos cruzados próprios; Arbusto Seco também aparece em planos cruzados no bioma vulcanico. |
+| [~] | Vida e dano de queda | HUD de vida com coracoes, dano por contato e renascimento automatico estao implementados. Dano de queda e estado/tela de morte ainda faltam. |
+| [~] | 2 ferramentas ou armas na mao | A Lampada portatil tem modelo na mao em primeira e terceira pessoa; ferramentas e armas ainda nao aparecem nas maos. |
+| [ ] | Condicao de vitoria | Nao ha sistema de cinco ondas nem condicao de vitoria. |
+| [x] | Novo efeito GLSL | A superficie da lava tem ondulacao no vertex shader e brilho pulsante no fragment shader. |
+| [~] | Particulas e sons | Ha faiscas/brasas, poeira, fragmentos e sons de passos, blocos, pulo, dano, coleta e ambiente. Sons de armas, granada, lanca, Vampetas, sirene e rock ainda faltam. |
 
 ## Divisao sugerida
 
